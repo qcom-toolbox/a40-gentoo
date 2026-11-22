@@ -1,0 +1,5 @@
+# A40 (Samsung 4.4 kernel): file capabilities cannot be read back, so fcaps.eclass dies in
+# pkg_postinst. Skip it; affected helpers simply run without the extra capability.
+if [[ ${EBUILD_PHASE} == postinst ]]; then
+	fcaps() { ewarn "A40: skipping file capabilities: $*"; return 0; }
+fi

@@ -1,0 +1,10 @@
+// A40: let members of "wheel" manage networking, power and devices without a password.
+polkit.addRule(function(action, subject) {
+    if (subject.isInGroup("wheel") &&
+        (action.id.indexOf("org.freedesktop.NetworkManager.") == 0 ||
+         action.id.indexOf("org.freedesktop.login1.") == 0 ||
+         action.id.indexOf("org.freedesktop.UDisks2.") == 0 ||
+         action.id.indexOf("org.kde.powerdevil.") == 0)) {
+        return polkit.Result.YES;
+    }
+});

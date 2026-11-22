@@ -1,0 +1,55 @@
+# Gentoo Linux on the Samsung Galaxy A40 (native, no Android)
+
+Gentoo arm64 (OpenRC, merged-usr, profile `default/linux/arm64/23.0/desktop/plasma`)
+running natively on a Galaxy A40 (Exynos 7904), with KDE Plasma (X11 session on fbdev),
+touchscreen, Wi-Fi, an on-screen keyboard, and USB networking to a PC.
+
+## What works
+
+- Boot straight into Gentoo from the boot partition (custom kernel + tiny initramfs)
+- KDE Plasma 6 X11 session on the framebuffer, SDDM auto-login, 2x scaling
+- Touchscreen (`sec_touchscreen` via libinput)
+- Wi-Fi (Samsung SCSC `scsc_wlbt`, NetworkManager)
+- USB networking (NCM gadget, phone `172.16.42.1`, PC `172.16.42.2`) + SSH (keys only)
+- Restart / Shut Down from the Plasma menu (elogind on cgroup v1)
+- Onboard on-screen keyboard (phone layout, flat theme), taskbar toggle button
+
+## Known limitations
+
+- Kernel is Samsung's downstream 4.4.177 (no DRM/KMS, so no Wayland / Plasma Mobile, no GPU acceleration)
+- Onboard does not pop up automatically yet: needs `dev-qt/qtbase[accessibility]` rebuilt from source
+- "Sleep" untested; battery/charging under Linux untested
+- Load average sits around 8 because of stuck Samsung kernel threads (not real CPU use)
+
+## Layout
+
+| Path | What |
+|---|---|
+| `tools/build-kernel.sh` | Cross-builds the kernel (crossdev `aarch64-unknown-linux-gnu`), makes initramfs + `boot.img` |
+| `tools/mkboot.py` | Writes an Android v1 boot image with the A40 offsets/board name |
+| `tools/mkcpio.py` | Writes the newc initramfs |
+| `tools/pc-build.sh` | Builds heavy packages on the PC in a QEMU aarch64 chroot (binpkgs) |
+| `tools/onboard-phone-ansi.py` | Adds ANSI Shift/Enter ids to Onboard's Phone layout |
+| `initramfs/init.c` | Freestanding init: mounts `/dev/mmcblk0p32`, switch_root to Gentoo (works around the bootloader's `root=`) |
+| `diag/diaginit.c` | Early-boot diagnostic init used during bring-up |
+| `kernel/patches/` | postmarketOS `linux-samsung-a40` patches + `keep-first-root.patch` |
+| `kernel/a40-local-changes.patch` | Local changes: panic handler (log + normal restart), reboot mode cleared on plain reboot |
+| `kernel/a40.config` | Kernel `.config` used |
+| `rootfs/` | Config files installed on the phone (`*.a40` files are snippets to merge into the stock file) |
+
+Kernel source: `gitlab.com/faveoled/linux-samsung-a30` @ `5eeafe2bfcb93847b403fd92bd92f9d0a9f6341d`.
+
+## Key fixes for this old kernel
+
+- `sys-apps/systemd-utils` masked to 255 (newer udev handles no devices on 4.4), `virtual/libudev-251`
+- `rc_cgroup_mode="legacy"` + named `openrc`/`elogind` cgroup hierarchies so elogind starts
+- udev rule tagging `fb0` as `master-of-seat` so SDDM gets a graphical seat
+- File capabilities broken on this kernel: Portage `bashrc` skips `fcaps`
+- Wi-Fi firmware in `/lib/firmware/postmarketos/mx140/` plus `conf/wlan/mac.txt`
+- `QT_QUICK_BACKEND=software` instead of llvmpipe for usable UI speed
+
+## Partitions
+
+- boot: `mmcblk0p15`, userdata (Gentoo root, ext4 label `gentoo`): `mmcblk0p32`
+
+Secrets (SSH keys, passwords, Wi-Fi credentials) and Samsung stock images are intentionally not in this repo.

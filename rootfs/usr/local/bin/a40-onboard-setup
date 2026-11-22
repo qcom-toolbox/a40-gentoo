@@ -1,0 +1,22 @@
+#!/bin/sh
+# Phone-style Onboard settings (run as the desktop user)
+g() { gsettings set "$@"; }
+g org.onboard layout "/home/user/.local/share/onboard/layouts/PhoneA40.onboard"
+g org.onboard theme "/home/user/.local/share/onboard/themes/A40.theme"
+g org.onboard show-status-icon false
+g org.onboard start-minimized false
+g org.onboard.auto-show enabled true
+g org.onboard.auto-show tablet-mode-detection-enabled false
+g org.onboard.auto-show keyboard-device-detection-enabled false
+g org.onboard.window docking-enabled true
+g org.onboard.window docking-edge "bottom"
+g org.onboard.window docking-shrink-workarea true
+g org.onboard.window force-to-top true
+g org.onboard.window.portrait dock-expand true
+g org.onboard.window.portrait dock-height 700
+g org.onboard.window.landscape dock-expand true
+g org.onboard.window.landscape dock-height 420
+g org.onboard.typing-assistance.word-suggestions enabled false
+g org.onboard.icon-palette in-use true
+g org.gnome.desktop.interface toolkit-accessibility true
+g org.gnome.desktop.a11y.applications screen-keyboard-enabled true

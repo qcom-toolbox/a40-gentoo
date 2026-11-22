@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Onboard
+Exec=onboard --startup-delay=3
+Icon=onboard
+X-KDE-autostart-phase=2

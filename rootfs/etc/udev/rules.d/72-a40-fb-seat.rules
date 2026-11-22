@@ -1,0 +1,2 @@
+# A40: no DRM on this kernel, the fbdev framebuffer is the seat display
+SUBSYSTEM=="graphics", KERNEL=="fb0", TAG+="seat", TAG+="master-of-seat"

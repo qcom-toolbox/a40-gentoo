@@ -1,0 +1,12 @@
+--- a/init/do_mounts.c
++++ b/init/do_mounts.c
+@@ -292,6 +292,9 @@
+ 
+ static int __init root_dev_setup(char *line)
+ {
++	/* Galaxy A40: keep CONFIG_CMDLINE's root=, ignore the bootloader's appended one */
++	if (saved_root_name[0])
++		return 1;
+ 	strlcpy(saved_root_name, line, sizeof(saved_root_name));
+ 	return 1;
+ }

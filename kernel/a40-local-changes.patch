@@ -1,0 +1,47 @@
+--- a/kernel/panic.c
++++ b/kernel/panic.c
+@@ -151,6 +151,19 @@
+ 
+ 	ecd_printf("Kernel Panic - not syncing: %s\n", buf);
+ 	pr_auto(ASL5, "Kernel panic - not syncing: %s\n", buf);
++	/* A40 Gentoo debug: stop here so the reason stays on screen */
++	dump_stack();
++	pr_emerg("A40-DEBUG PANIC: %s\n", buf);
++	smp_send_stop();
++	local_irq_disable();
++	pr_emerg("A40-DEBUG PANIC: %s\n", buf);
++	pr_emerg("A40-DEBUG: saving log to ramoops, then halting\n");
++	kmsg_dump(KMSG_DUMP_PANIC);
++	pr_emerg("A40-DEBUG: restarting in 3s\n");
++	mdelay(3000);
++	machine_restart(NULL);
++	while (1)
++		cpu_relax();
+ 
+ #ifdef CONFIG_ARM_CCI550_DEBUG_MODE
+ 	show_cci_info();
+--- a/drivers/trace/exynos-ss.c
++++ b/drivers/trace/exynos-ss.c
+@@ -1008,6 +1008,10 @@
+ 
+ int exynos_ss_post_panic(void)
+ {
++	/* A40 Gentoo debug: freeze so the panic stays on screen */
++	pr_emerg("A40-DEBUG: panic, halting (no reboot)\n");
++	while (1)
++		cpu_relax();
+ 	if (ess_base.enabled) {
+ 		exynos_ss_recall_hardlockup_core();
+ 		exynos_ss_dump_sfr();
+--- a/drivers/soc/samsung/exynos-reboot.c
++++ b/drivers/soc/samsung/exynos-reboot.c
+@@ -246,6 +246,9 @@
+ 
+ 	addr = exynos_pmu_base + EXYNOS_PMU_SYSIP_DAT0;
+ 
++	/* A40: clear any stale boot mode so a plain reboot boots the OS, not recovery */
++	__raw_writel(REBOOT_MODE_NORMAL, addr);
++
+ 	if (cmd) {
+ 		if (!strcmp(cmd, "charge")) {
+ 			__raw_writel(REBOOT_MODE_CHARGE, addr);

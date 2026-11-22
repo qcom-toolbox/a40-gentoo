@@ -1,0 +1,4 @@
+#!/bin/sh
+# Show/hide the Onboard on-screen keyboard (start it if not running)
+if ! pgrep -u "$(id -u)" -f "onboard" >/dev/null; then exec onboard; fi
+dbus-send --type=method_call --dest=org.onboard.Onboard /org/onboard/Onboard/Keyboard org.onboard.Onboard.Keyboard.ToggleVisible

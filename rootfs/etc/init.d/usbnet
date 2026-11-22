@@ -1,0 +1,69 @@
+#!/sbin/openrc-run
+# USB network gadget for Samsung Galaxy A40 (downstream 4.4 kernel).
+# Phone: 172.16.42.1/24  -- PC: give your usb interface 172.16.42.2/24
+description="USB ethernet gadget (NCM/RNDIS) for SSH access"
+: ${USBNET_ADDR:=172.16.42.1/24}
+: ${USBNET_GATEWAY:=172.16.42.2}
+
+depend() {
+	provide net
+	need localmount
+	after udev
+	before sshd
+}
+
+_configfs() {
+	mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config || return 1
+	local udc g=/sys/kernel/config/usb_gadget/g1
+	udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+	[ -n "$udc" ] || return 1
+	mkdir -p $g || return 1
+	[ -f $g/UDC ] && echo "" > $g/UDC 2>/dev/null
+	echo 0x04e8 > $g/idVendor
+	echo 0x6863 > $g/idProduct
+	mkdir -p $g/strings/0x409 $g/configs/c.1/strings/0x409
+	echo Samsung > $g/strings/0x409/manufacturer
+	echo "Galaxy A40 (Gentoo)" > $g/strings/0x409/product
+	echo gentoo-a40 > $g/strings/0x409/serialnumber
+	echo ncm > $g/configs/c.1/strings/0x409/configuration
+	mkdir -p $g/functions/ncm.usb0 2>/dev/null || mkdir -p $g/functions/rndis.usb0 || return 1
+	for f in $g/functions/ncm.usb0 $g/functions/rndis.usb0; do
+		[ -d "$f" ] && { [ -e $g/configs/c.1/${f##*/} ] || ln -s $f $g/configs/c.1/; }
+	done
+	echo "$udc" > $g/UDC
+}
+
+_android_usb() {
+	local a=/sys/class/android_usb/android0
+	[ -d $a ] || return 1
+	echo 0 > $a/enable
+	echo 04e8 > $a/idVendor
+	echo 6863 > $a/idProduct
+	echo ncm > $a/functions 2>/dev/null || echo rndis > $a/functions
+	echo 1 > $a/enable
+}
+
+start() {
+	ebegin "Starting USB network gadget"
+	_configfs || _android_usb
+	local i iface=""
+	for i in $(seq 1 20); do
+		for n in usb0 ncm0 rndis0; do
+			[ -e /sys/class/net/$n ] && { iface=$n; break 2; }
+		done
+		sleep 0.5
+	done
+	[ -n "$iface" ] || { eend 1 "no USB network interface appeared"; return 1; }
+	ip link set "$iface" up && ip addr add "$USBNET_ADDR" dev "$iface"
+	local rc=$?
+	# Internet via the PC on the other end of the cable (PC must NAT 172.16.42.0/24)
+	[ -n "$USBNET_GATEWAY" ] && ip route replace default via "$USBNET_GATEWAY" dev "$iface" metric 900
+	eend $rc "configured $iface as $USBNET_ADDR"
+}
+
+stop() {
+	ebegin "Stopping USB network gadget"
+	[ -f /sys/kernel/config/usb_gadget/g1/UDC ] && echo "" > /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null
+	[ -f /sys/class/android_usb/android0/enable ] && echo 0 > /sys/class/android_usb/android0/enable
+	eend 0
+}

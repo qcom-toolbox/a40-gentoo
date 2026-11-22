@@ -1,0 +1,10 @@
+# (append to the stock /etc/conf.d/elogind)
+# A40 (kernel 4.4, cgroup v1 only): make sure the named hierarchies elogind needs exist.
+start_pre() {
+	for h in openrc elogind; do
+		mkdir -p /sys/fs/cgroup/$h
+		mountpoint -q /sys/fs/cgroup/$h || \
+			mount -t cgroup -o none,name=$h,nosuid,nodev,noexec $h /sys/fs/cgroup/$h
+	done
+	return 0
+}

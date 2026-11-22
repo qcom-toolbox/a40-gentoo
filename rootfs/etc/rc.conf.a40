@@ -1,0 +1,2 @@
+# /etc/rc.conf change
+rc_cgroup_mode="legacy"

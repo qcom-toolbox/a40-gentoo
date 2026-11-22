@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Keyboard
+Comment=Show or hide the on-screen keyboard
+Exec=/usr/local/bin/a40-keyboard
+Icon=input-keyboard-virtual
+Categories=Utility;Accessibility;
