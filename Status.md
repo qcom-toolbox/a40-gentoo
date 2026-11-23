@@ -8,7 +8,7 @@
 > works is in the [README](README.md), the kernel patches under [`kernel/patches/`](kernel/patches) and the phone
 > config under [`rootfs/`](rootfs). Profile `default/linux/arm64/23.0/desktop/plasma`, OpenRC, merged-usr.
 
-✅ works · ⚠️ partly works / needs testing · ❌ does not work yet
+✅ works · ⚠️ partly works · ❌ does not work yet
 
 | Feature | Notes | Status |
 |---|---|---|
@@ -17,27 +17,27 @@
 | 💾 Storage | eMMC, ext4 root (label `gentoo`) on userdata | ✅ |
 | 🖥️ Display | Framebuffer (`fbdev`, ShadowFB), KDE Plasma 6 X11, 2× scaling | ✅ |
 | 🎮 GPU | No DRM/KMS on this kernel: no GPU acceleration, no Wayland / Plasma Mobile; Qt Quick uses the software backend | ❌ |
-| 🔆 Brightness | Not tested | ⚠️ |
+| 🔆 Brightness | | ❌ |
 | 👆 Touch | `sec_touchscreen` via libinput | ✅ |
 | ⌨️ On-screen keyboard | Onboard (phone layout, flat theme), taskbar toggle; no auto pop-up yet | ⚠️ |
-| 🔘 Buttons | Not tested | ⚠️ |
-| 🔋 Battery | Not tested under Linux | ⚠️ |
-| 🔌 USB charge | Not tested under Linux | ⚠️ |
-| 🔊 Audio | Not tested | ⚠️ |
-| 🎙️ Microphone | Not tested | ⚠️ |
+| 🔘 Buttons | | ❌ |
+| 🔋 Battery | | ❌ |
+| 🔌 USB charge | | ❌ |
+| 🔊 Audio | | ❌ |
+| 🎙️ Microphone | | ❌ |
 | 🛜 WiFi | Samsung SCSC `scsc_wlbt`, NetworkManager; connects, but internet drops after about 30 s | ⚠️ |
-| 🦷 Bluetooth | Not tested | ⚠️ |
+| 🦷 Bluetooth | | ❌ |
 | 📶 Cellular Data | No modem stack | ❌ |
 | 📞 Calls | No modem stack | ❌ |
 | ✉️ SMS | No modem stack | ❌ |
-| 🛰️ GPS | Not tested | ⚠️ |
-| 🧭 Sensors | Not tested | ⚠️ |
-| 🫆 Fingerprint | Not tested | ⚠️ |
-| 💳 NFC | Not tested | ⚠️ |
-| 📷 Camera | Not tested | ⚠️ |
-| 📳 Vibration | Not tested | ⚠️ |
-| 😴 Sleep / wake | Not tested | ⚠️ |
-| 🔁 Restart / Shut Down | From the Plasma menu (elogind on cgroup v1) | ✅ |
+| 🛰️ GPS | | ❌ |
+| 🧭 Sensors | | ❌ |
+| 🫆 Fingerprint | | ❌ |
+| 💳 NFC | | ❌ |
+| 📷 Camera | | ❌ |
+| 📳 Vibration | | ❌ |
+| 😴 Sleep / wake | | ❌ |
+| 🔁 Restart / Shut Down | From the Plasma menu (elogind on cgroup v1); Restart works, Shut Down reboots the phone instead of powering off | ⚠️ |
 | 🪵 USB | NCM network gadget (phone `172.16.42.1`, PC `172.16.42.2`) + SSH (keys only) | ✅ |
 
 # Detailed status
@@ -52,7 +52,7 @@
 | 🪟 Session | KDE Plasma 6 on X11 (fbdev) | ✅ |
 | 🐢 UI speed | `QT_QUICK_BACKEND=software` instead of llvmpipe; usable, no GPU | ⚠️ |
 | ⌨️ Onboard | Works from the taskbar button; auto pop-up needs `dev-qt/qtbase[accessibility]` rebuilt from source | ⚠️ |
-| 🔁 Power menu | Restart and Shut Down work; Sleep not tested | ✅ |
+| 🔁 Power menu | Restart works; Shut Down reboots the phone instead of powering off; Sleep does not work | ⚠️ |
 
 ## 🛜 Networking
 
@@ -83,5 +83,6 @@
 
 * **WiFi**: find why the internet connection drops after about 30 s
 * **Onboard**: rebuild `dev-qt/qtbase[accessibility]` so the keyboard pops up on text fields
-* **Testing**: battery and charging, sleep / wake, audio, Bluetooth, sensors, camera
+* **Shut Down**: power the phone off instead of rebooting
+* **Hardware support**: brightness, buttons, battery and charging, audio, Bluetooth, GPS, sensors, fingerprint, NFC, camera, vibration, sleep / wake
 * **Kernel**: the stuck Samsung kernel threads behind the load average of ~8
