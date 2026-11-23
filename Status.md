@@ -78,8 +78,12 @@
 
 ## 🌄 Future Development
 
+> [!IMPORTANT]
+> **Main goal: a mainline kernel, or at least the 6.18 LTS**, in place of Samsung's downstream 4.4.177. That brings
+> DRM/KMS (Wayland, Plasma Mobile, GPU acceleration), a current udev / systemd-utils and working file capabilities.
+
 > [!NOTE]
-> Roughly in priority order.
+> The rest, roughly in priority order.
 
 * **WiFi**: find why the internet connection drops after about 30 s
 * **Onboard**: rebuild `dev-qt/qtbase[accessibility]` so the keyboard pops up on text fields
