@@ -1,0 +1,927 @@
+diff --git a/arch/arm64/boot/dts/exynos/Makefile b/arch/arm64/boot/dts/exynos/Makefile
+index 7534b773d..2f2506533 100644
+--- a/arch/arm64/boot/dts/exynos/Makefile
++++ b/arch/arm64/boot/dts/exynos/Makefile
+@@ -3,6 +3,7 @@ subdir-y += axis
+ subdir-y += google
+ 
+ dtb-$(CONFIG_ARCH_EXYNOS) += \
++	exynos7885-a40.dtb \
+ 	exynos2200-g0s.dtb		\
+ 	exynos5433-tm2.dtb		\
+ 	exynos5433-tm2e.dtb		\
+diff --git a/arch/arm64/boot/dts/exynos/exynos7885-a40.dts b/arch/arm64/boot/dts/exynos/exynos7885-a40.dts
+new file mode 100644
+index 000000000..096a97173
+--- /dev/null
++++ b/arch/arm64/boot/dts/exynos/exynos7885-a40.dts
+@@ -0,0 +1,293 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Samsung Galaxy A40 (SM-A405F, Exynos 7904) device tree source
++ *
++ * Based on exynos7885-jackpotlte.dts. Values taken from the stock A40
++ * DTB/DTBO (bootloader A405FNXXU4CWC3).
++ */
++
++/dts-v1/;
++#include "exynos7885.dtsi"
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/input.h>
++#include <dt-bindings/interrupt-controller/irq.h>
++#include <dt-bindings/usb/pd.h>
++
++/ {
++	model = "Samsung Galaxy A40";
++	compatible = "samsung,a40", "samsung,exynos7885";
++	chassis-type = "handset";
++
++	aliases {
++		mmc0 = &mmc_0;
++		i2c1 = &i2c_1;
++		display0 = &framebuffer0;
++	};
++
++	chosen {
++		#address-cells = <2>;
++		#size-cells = <1>;
++		ranges;
++
++		stdout-path = "display0";
++
++		/* Framebuffer left set up by S-Boot (stock fb_handover region) */
++		framebuffer0: framebuffer@ec000000 {
++			compatible = "simple-framebuffer";
++			reg = <0x0 0xec000000 (1080 * 2340 * 4)>;
++			width = <1080>;
++			height = <2340>;
++			stride = <(1080 * 4)>;
++			format = "a8r8g8b8";
++		};
++	};
++
++	/* 4 GiB, holes as in the stock DTB */
++	memory@80000000 {
++		device_type = "memory";
++		reg = <0x0 0x80000000 0x3da00000>,
++		      <0x0 0xc0000000 0x40000000>,
++		      <0x8 0x80000000 0x80000000>;
++	};
++
++	reserved-memory {
++		#address-cells = <2>;
++		#size-cells = <1>;
++		ranges;
++
++		framebuffer@ec000000 {
++			reg = <0x0 0xec000000 0x1400000>;
++			no-map;
++		};
++
++		/* Firmware regions from the stock DTB, kept out of Linux's way */
++		modem@f5400000 {
++			reg = <0x0 0xf5400000 0x8800000>;
++			no-map;
++		};
++
++		cp-ram-logging@fdc00000 {
++			reg = <0x0 0xfdc00000 0x2000000>;
++			no-map;
++		};
++
++		gnss@ffc00000 {
++			reg = <0x0 0xffc00000 0x400000>;
++			no-map;
++		};
++
++		tima@b8000000 {
++			reg = <0x0 0xb8000000 0x200000>;
++			no-map;
++		};
++
++		sec-debug-magic@80000000 {
++			reg = <0x0 0x80000000 0x1000>;
++			no-map;
++		};
++
++		seclog@c0000000 {
++			reg = <0x0 0xc0000000 0x80000>;
++			no-map;
++		};
++
++		wifibt@e9000000 {
++			reg = <0x0 0xe9000000 0x400000>;
++			no-map;
++		};
++
++		abox@e9400000 {
++			reg = <0x0 0xe9400000 0x400000>;
++			no-map;
++		};
++
++		ramoops@bd800000 {
++			compatible = "ramoops";
++			reg = <0x0 0xbd800000 0x200000>;
++			record-size = <0x40000>;
++			console-size = <0x100000>;
++			pmsg-size = <0x40000>;
++		};
++	};
++
++	/* 3.3 V touchscreen supply, GPIO-switched (stock "tsp_avdd") */
++	tsp_avdd: regulator-tsp-avdd {
++		compatible = "regulator-fixed";
++		regulator-name = "tsp_avdd";
++		regulator-min-microvolt = <3300000>;
++		regulator-max-microvolt = <3300000>;
++		gpio = <&gpg2 1 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		regulator-boot-on;
++	};
++
++	gpio-keys {
++		compatible = "gpio-keys";
++		pinctrl-names = "default";
++		pinctrl-0 = <&key_volup &key_voldown &key_power>;
++
++		volup-key {
++			label = "Volume Up";
++			linux,code = <KEY_VOLUMEUP>;
++			gpios = <&gpa1 5 GPIO_ACTIVE_LOW>;
++		};
++
++		voldown-key {
++			label = "Volume Down";
++			linux,code = <KEY_VOLUMEDOWN>;
++			gpios = <&gpa1 6 GPIO_ACTIVE_LOW>;
++		};
++
++		power-key {
++			label = "Power";
++			linux,code = <KEY_POWER>;
++			gpios = <&gpa1 7 GPIO_ACTIVE_LOW>;
++			wakeup-source;
++		};
++	};
++};
++
++&i2c_0 {
++	status = "okay";
++
++	/* S2MU106 USB-PD / Type-C block */
++	usb-typec@3c {
++		compatible = "samsung,s2mu106-typec";
++		reg = <0x3c>;
++		interrupt-parent = <&gpa2>;
++		interrupts = <3 IRQ_TYPE_LEVEL_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&usbpd_irq>;
++
++		connector {
++			compatible = "usb-c-connector";
++			label = "USB-C";
++			data-role = "device";
++			power-role = "sink";
++			sink-pdos = <PDO_FIXED(5000, 2000, PDO_FIXED_USB_COMM)>;
++			op-sink-microwatt = <10000000>;
++		};
++	};
++};
++
++/* S2MU106 (USB-C / MUIC / charger) lives here at 0x3d/0x3e; no mainline driver yet */
++&i2c_4 {
++	status = "okay";
++	clock-frequency = <400000>;
++
++	/* Zinitix ZT7548 (BT5xx register map), firmware already in its flash */
++	touchscreen@20 {
++		compatible = "zinitix,bt548";
++		reg = <0x20>;
++		interrupt-parent = <&gpa0>;
++		/* level, not edge: a missed edge leaves INT low and kills touch */
++		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&tsp_irq>;
++		vcca-supply = <&tsp_avdd>;
++		touchscreen-size-x = <1080>;
++		touchscreen-size-y = <2340>;
++	};
++};
++
++&i2c_1 {
++	status = "okay";
++};
++
++&mmc_0 {
++	/* HS200 only for bring-up; HS400 can be enabled once this is stable */
++	mmc-hs200-1_8v;
++	cap-mmc-highspeed;
++	non-removable;
++	card-detect-delay = <200>;
++	clock-frequency = <800000000>;
++	bus-width = <8>;
++	samsung,dw-mshc-ciu-div = <3>;
++	samsung,dw-mshc-sdr-timing = <0 4>;
++	samsung,dw-mshc-ddr-timing = <2 4>;
++
++	pinctrl-names = "default";
++	pinctrl-0 = <&sd0_clk_fast_slew_rate_3x &sd0_cmd &sd0_rdqs
++		     &sd0_bus1 &sd0_bus4 &sd0_bus8>;
++
++	status = "okay";
++};
++
++&usbdrd {
++	status = "okay";
++};
++
++&usbdrd_dwc3 {
++	/* Gadget only for now: no USB-C role/VBUS detection (S2MU106) yet */
++	dr_mode = "peripheral";
++	maximum-speed = "high-speed";
++	/* 8-bit UTMI+, as programmed by the Samsung kernel (GUSB2PHYCFG 0x40102400) */
++	phy_type = "utmi";
++	snps,dis_u2_susphy_quirk;
++	snps,dis_enblslpm_quirk;
++};
++
++&usbdrd_phy {
++	status = "okay";
++};
++
++&oscclk {
++	clock-frequency = <26000000>;
++};
++
++&pinctrl_alive {
++	key_volup: key-volup-pins {
++		samsung,pins = "gpa1-5";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
++	};
++
++	key_voldown: key-voldown-pins {
++		samsung,pins = "gpa1-6";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
++	};
++
++	tsp_irq: tsp-irq-pins {
++		samsung,pins = "gpa0-0";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
++	};
++
++	usbpd_irq: usbpd-irq-pins {
++		samsung,pins = "gpa2-3";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
++	};
++
++	key_power: key-power-pins {
++		samsung,pins = "gpa1-7";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
++	};
++};
++
++&pmu_system_controller {
++	/* Same registers as Samsung's exynos-reboot.c */
++	syscon-reboot {
++		compatible = "syscon-reboot";
++		offset = <0x400>;	/* PMU_SWRESET */
++		value = <0x1>;
++		mask = <0x1>;
++	};
++
++	/* Samsung S-Boot reads the boot mode from INFORM3 (as on Exynos 7870) */
++	reboot-mode-inform3 {
++		compatible = "syscon-reboot-mode";
++		offset = <0x080c>;	/* PMU_INFORM3 */
++		mode-bootloader = <0x1234567d>;
++		mode-download = <0x12345671>;
++		mode-recovery = <0x12345674>;
++	};
++
++};
+diff --git a/arch/arm64/boot/dts/exynos/exynos7885.dtsi b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+index 6b994b487..88ce3f6e9 100644
+--- a/arch/arm64/boot/dts/exynos/exynos7885.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+@@ -316,6 +316,39 @@ mmc_0: mmc@13500000 {
+ 			status = "disabled";
+ 		};
+ 
++		usbdrd: usb@13600000 {
++			compatible = "samsung,exynos7885-dwusb3",
++				     "samsung,exynos850-dwusb3";
++			ranges = <0x0 0x13600000 0x10000>;
++			clocks = <&cmu_fsys CLK_FSYS_USB30DRD_BUS_CLK_EARLY>,
++				 <&cmu_fsys CLK_FSYS_USB30DRD_REF_CLK>;
++			clock-names = "bus_early", "ref";
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			status = "disabled";
++
++			usbdrd_dwc3: usb@0 {
++				compatible = "snps,dwc3";
++				reg = <0x0 0x10000>;
++				interrupts = <GIC_SPI 135 IRQ_TYPE_LEVEL_HIGH>;
++				phys = <&usbdrd_phy 0>;
++				phy-names = "usb2-phy";
++			};
++		};
++
++		usbdrd_phy: phy@135d0000 {
++			compatible = "samsung,exynos7885-usbdrd-phy";
++			reg = <0x135d0000 0x100>;
++			clocks = <&cmu_fsys CLK_FSYS_USB30DRD_ACLK_20PHYCTRL>,
++				 <&cmu_fsys CLK_FSYS_USB20PHY_CLKCORE>;
++			clock-names = "phy", "ref";
++			samsung,pmu-syscon = <&pmu_system_controller>;
++			#phy-cells = <1>;
++
++			status = "disabled";
++		};
++
+ 		serial_0: serial@13800000 {
+ 			compatible = "samsung,exynos7885-uart",
+ 				     "samsung,exynos5433-uart";
+diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+index 5a208a584..90b5d72be 100644
+--- a/drivers/phy/samsung/phy-exynos5-usbdrd.c
++++ b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+@@ -1639,6 +1639,99 @@ static int exynos850_usbdrd_utmi_init(struct exynos5_usbdrd_phy *phy_drd)
+ 	return 0;
+ }
+ 
++/* Exynos7885 USBCON v3.0, as in Samsung's phy-exynos-usb3p1.c */
++#define EXYNOS7885_LINKCTRL_DIS_QACT_LINKGATE	BIT(12)
++#define EXYNOS7885_LINKCTRL_DIS_QACT_ID0	BIT(11)
++#define EXYNOS7885_LINKCTRL_DIS_QACT_VBUS_VALID	BIT(10)
++#define EXYNOS7885_LINKCTRL_DIS_QACT_BVALID	BIT(9)
++#define EXYNOS7885_LINKPORT_HUB_PORT_SEL_OCD_U3	BIT(3)
++#define EXYNOS7885_LINKPORT_HUB_PORT_SEL_OCD_U2	BIT(2)
++/*
++ * HSP tuning from the Galaxy A40 DT (device values): tx_vref 13, tx_rise 3,
++ * tx_res 3, tx_pre_emp 3, tx_hsxv 3, tx_fsls 3, rx_sqrx 7, otg 2, compdis 7
++ */
++#define EXYNOS7885_HSPPARACON_A40		0xd36f3727
++
++static int exynos7885_usbdrd_utmi_init(struct exynos5_usbdrd_phy *phy_drd)
++{
++	void __iomem *base = phy_drd->reg_phy;
++	u32 reg;
++
++	/* Q-channel workaround: no q-act from the link, then force it */
++	reg = readl(base + EXYNOS850_DRD_LINKCTRL);
++	reg |= EXYNOS7885_LINKCTRL_DIS_QACT_ID0 |
++	       EXYNOS7885_LINKCTRL_DIS_QACT_VBUS_VALID |
++	       EXYNOS7885_LINKCTRL_DIS_QACT_BVALID |
++	       EXYNOS7885_LINKCTRL_DIS_QACT_LINKGATE;
++	reg &= ~LINKCTRL_FORCE_QACT;
++	udelay(500);
++	writel(reg, base + EXYNOS850_DRD_LINKCTRL);
++	udelay(500);
++	reg |= LINKCTRL_FORCE_QACT;
++	udelay(500);
++	writel(reg, base + EXYNOS850_DRD_LINKCTRL);
++
++	/* Link reset */
++	reg = readl(base + EXYNOS850_DRD_CLKRST);
++	writel(reg | CLKRST_LINK_SW_RST, base + EXYNOS850_DRD_CLKRST);
++	udelay(10);
++	writel(reg & ~CLKRST_LINK_SW_RST, base + EXYNOS850_DRD_CLKRST);
++
++	/* PHY reset high, software-controlled */
++	reg = readl(base + EXYNOS850_DRD_CLKRST);
++	reg |= CLKRST_PHY_SW_RST | CLKRST_PHY_RESET_SEL;
++	writel(reg, base + EXYNOS850_DRD_CLKRST);
++
++	/* Power up the HS PHY analog block */
++	reg = readl(base + EXYNOS850_DRD_HSP_TEST);
++	writel(reg & ~HSP_TEST_SIDDQ, base + EXYNOS850_DRD_HSP_TEST);
++
++	reg = readl(base + EXYNOS850_DRD_UTMI);
++	reg &= ~(UTMI_FORCE_SUSPEND | UTMI_FORCE_SLEEP | UTMI_DP_PULLDOWN |
++		 UTMI_DM_PULLDOWN);
++	writel(reg, base + EXYNOS850_DRD_UTMI);
++
++	reg = readl(base + EXYNOS850_DRD_HSP);
++	reg |= HSP_EN_UTMISUSPEND | HSP_COMMONONN;
++	writel(reg, base + EXYNOS850_DRD_HSP);
++
++	udelay(100);
++
++	/* PHY reset low */
++	reg = readl(base + EXYNOS850_DRD_CLKRST);
++	reg |= CLKRST_PHY_RESET_SEL;
++	reg &= ~(CLKRST_PHY_SW_RST | CLKRST_PORT_RST);
++	writel(reg, base + EXYNOS850_DRD_CLKRST);
++
++	/* VBUS pad not used: bypass the bus filter, force VBUS/B valid */
++	reg = readl(base + EXYNOS850_DRD_LINKCTRL);
++	reg |= FIELD_PREP(LINKCTRL_BUS_FILTER_BYPASS, 0xf);
++	writel(reg, base + EXYNOS850_DRD_LINKCTRL);
++
++	reg = readl(base + EXYNOS850_DRD_UTMI);
++	reg |= UTMI_FORCE_BVALID | UTMI_FORCE_VBUSVALID;
++	writel(reg, base + EXYNOS850_DRD_UTMI);
++
++	reg = readl(base + EXYNOS850_DRD_HSP);
++	reg |= HSP_VBUSVLDEXTSEL | HSP_VBUSVLDEXT;
++	writel(reg, base + EXYNOS850_DRD_HSP);
++
++	/* OVC not routed to an IO */
++	reg = readl(base + EXYNOS850_DRD_LINKPORT);
++	reg |= EXYNOS7885_LINKPORT_HUB_PORT_SEL_OCD_U3 |
++	       EXYNOS7885_LINKPORT_HUB_PORT_SEL_OCD_U2;
++	writel(reg, base + EXYNOS850_DRD_LINKPORT);
++
++	writel(EXYNOS7885_HSPPARACON_A40, base + EXYNOS850_DRD_HSPPARACON);
++
++	dev_info(phy_drd->dev,
++		 "7885 utmi init: linkctrl=%#x clkrst=%#x utmi=%#x hsp=%#x hsp_test=%#x\n",
++		 readl(base + EXYNOS850_DRD_LINKCTRL), readl(base + EXYNOS850_DRD_CLKRST),
++		 readl(base + EXYNOS850_DRD_UTMI), readl(base + EXYNOS850_DRD_HSP),
++		 readl(base + EXYNOS850_DRD_HSP_TEST));
++	return 0;
++}
++
+ static int exynos850_usbdrd_phy_init(struct phy *phy)
+ {
+ 	struct phy_usb_instance *inst = phy_get_drvdata(phy);
+@@ -1969,6 +2062,14 @@ static const struct exynos5_usbdrd_phy_config phy_cfg_exynos7870[] = {
+ 	},
+ };
+ 
++static const struct exynos5_usbdrd_phy_config phy_cfg_exynos7885[] = {
++	{
++		.id		= EXYNOS5_DRDPHY_UTMI,
++		.phy_isol	= exynos5_usbdrd_phy_isol,
++		.phy_init	= exynos7885_usbdrd_utmi_init,
++	},
++};
++
+ static const struct exynos5_usbdrd_phy_config phy_cfg_exynos850[] = {
+ 	{
+ 		.id		= EXYNOS5_DRDPHY_UTMI,
+@@ -2106,6 +2207,22 @@ static const struct exynos5_usbdrd_phy_drvdata exynos850_usbdrd_phy = {
+ 	.n_regulators		= ARRAY_SIZE(exynos5_regulator_names),
+ };
+ 
++/*
++ * Exynos7885 has the same USBCON v3.0 block as Exynos850 (USB 2.0 + combo
++ * PHY), but its PMU USB PHY control register lives at a different offset.
++ */
++static const struct exynos5_usbdrd_phy_drvdata exynos7885_usbdrd_phy = {
++	.phy_cfg		= phy_cfg_exynos7885,
++	.phy_ops		= &exynos850_usbdrd_phy_ops,
++	.pmu_offset_usbdrd0_phy	= EXYNOS7885_USBDRD_PHY_CONTROL,
++	.clk_names		= exynos5_clk_names,
++	.n_clks			= ARRAY_SIZE(exynos5_clk_names),
++	.core_clk_names		= exynos5_core_clk_names,
++	.n_core_clks		= ARRAY_SIZE(exynos5_core_clk_names),
++	.regulator_names	= exynos5_regulator_names,
++	.n_regulators		= ARRAY_SIZE(exynos5_regulator_names),
++};
++
+ static const struct exynos5_usbdrd_phy_tuning exynos990_tunes_utmi_postinit[] = {
+ 	PHY_TUNING_ENTRY_PHY(EXYNOS850_DRD_HSPPARACON,
+ 			     (HSPPARACON_TXVREF |
+@@ -2931,6 +3048,9 @@ static const struct of_device_id exynos5_usbdrd_phy_of_match[] = {
+ 	}, {
+ 		.compatible = "samsung,exynos850-usbdrd-phy",
+ 		.data = &exynos850_usbdrd_phy
++	}, {
++		.compatible = "samsung,exynos7885-usbdrd-phy",
++		.data = &exynos7885_usbdrd_phy
+ 	}, {
+ 		.compatible = "samsung,exynos990-usbdrd-phy",
+ 		.data = &exynos990_usbdrd_phy
+diff --git a/drivers/usb/typec/Kconfig b/drivers/usb/typec/Kconfig
+index 2f80c2792..7054b49cd 100644
+--- a/drivers/usb/typec/Kconfig
++++ b/drivers/usb/typec/Kconfig
+@@ -88,6 +88,16 @@ config TYPEC_HD3SS3220
+ 	  If you choose to build this driver as a dynamically linked module, the
+ 	  module will be called hd3ss3220.ko.
+ 
++config TYPEC_S2MU106
++	tristate "Samsung S2MU106 Type-C port controller (sink only)"
++	depends on I2C
++	select REGMAP_I2C
++	help
++	  Say Y or M here to support the USB Type-C CC detection of the
++	  Samsung S2MU106 PMIC found in Exynos 7885/7904 phones such as the
++	  Galaxy A30 and A40. The port is run as a fixed sink / USB device;
++	  USB Power Delivery is not supported.
++
+ config TYPEC_STUSB160X
+ 	tristate "STMicroelectronics STUSB160x Type-C controller driver"
+ 	depends on USB_ROLE_SWITCH || !USB_ROLE_SWITCH
+diff --git a/drivers/usb/typec/Makefile b/drivers/usb/typec/Makefile
+index 8a6a1c663..9b96554f2 100644
+--- a/drivers/usb/typec/Makefile
++++ b/drivers/usb/typec/Makefile
+@@ -11,4 +11,5 @@ obj-$(CONFIG_TYPEC_HD3SS3220)	+= hd3ss3220.o
+ obj-$(CONFIG_TYPEC_STUSB160X) 	+= stusb160x.o
+ obj-$(CONFIG_TYPEC_RT1719)	+= rt1719.o
+ obj-$(CONFIG_TYPEC_WUSB3801)	+= wusb3801.o
++obj-$(CONFIG_TYPEC_S2MU106)	+= s2mu106.o
+ obj-$(CONFIG_TYPEC)		+= mux/
+diff --git a/drivers/usb/typec/s2mu106.c b/drivers/usb/typec/s2mu106.c
+new file mode 100644
+index 000000000..b357bf2ac
+--- /dev/null
++++ b/drivers/usb/typec/s2mu106.c
+@@ -0,0 +1,369 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Samsung S2MU106 USB Type-C port controller (CC part only, no USB PD)
++ *
++ * The S2MU106 is a PMIC/charger/MUIC/USB-PD combo used on Exynos 7884/7885/
++ * 7904 phones (Galaxy A30/A40/M20...). After the Samsung bootloader the PD
++ * block is left in its low power mode, in which the host on the other end
++ * of a C-to-C cable does not see a sink and never enables VBUS/USB data.
++ *
++ * This driver programs the block the way Samsung's downstream
++ * drivers/ccic/s2mu106-usbpd.c does, but runs the port as a fixed sink /
++ * UFP (device) so the hardware state machine keeps presenting Rd, and
++ * reports attach, detach and orientation to the Type-C class. Power
++ * Delivery messaging, source mode, VCONN and water detection are not
++ * implemented.
++ *
++ * Register layout and init sequence from the Samsung GPL kernel for the
++ * Galaxy A40 (include/linux/ccic/usbpd-s2mu106.h).
++ */
++
++#include <linux/bitfield.h>
++#include <linux/delay.h>
++#include <linux/i2c.h>
++#include <linux/interrupt.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regmap.h>
++#include <linux/usb/typec.h>
++
++#define S2MU106_REG_PD_TRIM		0x00
++#define  PD_TRIM_VBUS_WAKEUP_DIS	BIT(1)
++#define S2MU106_REG_PD_CTRL		0x01
++#define  PD_CTRL_LPM_EN			BIT(1)
++#define S2MU106_REG_PD_CTRL_2		0x02
++#define  PD_CTRL_2_CC_OCP		GENMASK(7, 4)
++#define  CC_OCP_575MV			15
++#define S2MU106_REG_ANALOG_OTP_0A	0x0a
++#define  ANALOG_OTP_0A_OVP_ON		BIT(7)
++#define S2MU106_REG_PHY_CTRL_00		0x10
++#define S2MU106_REG_PHY_CTRL_IFG	0x13
++#define  PHY_CTRL_IFG			GENMASK(7, 4)
++#define  PHY_IFG_35US			2
++#define S2MU106_REG_BMC_CTRL		0x14
++#define S2MU106_REG_PLUG_CTRL_PORT	0x18
++#define  PLUG_CTRL_PORT_MODE		GENMASK(1, 0)
++#define  PORT_MODE_DFP			1
++#define  PORT_MODE_UFP			2
++#define  PORT_MODE_DRP			3
++#define  PLUG_CTRL_PORT_RP_SEL		GENMASK(5, 4)
++#define  RP_SEL_80UA			1
++#define  PLUG_CTRL_PORT_DET_BAT_DIS	BIT(6)
++#define  PLUG_CTRL_PORT_DET_OCP_DIS	BIT(7)
++#define S2MU106_REG_PLUG_CTRL_MSG	0x19
++#define  PLUG_CTRL_MSG_DATA_ROLE_DFP	BIT(5)
++#define  PLUG_CTRL_MSG_POWER_ROLE_SRC	BIT(6)
++#define S2MU106_REG_PLUG_CTRL_VBUS_MUX	0x1b
++#define  VBUS_MUX_RD_OR_VBUS_SEL	BIT(4)
++#define S2MU106_REG_PLUG_CTRL_SET_RD_2	0x1c
++#define S2MU106_REG_PLUG_CTRL_SET_RP_2	0x1d
++#define S2MU106_REG_PLUG_CTRL_SET_RD	0x1e
++#define S2MU106_REG_PLUG_CTRL_SET_RP	0x1f
++#define  THRESHOLD_257MV		5
++#define  THRESHOLD_600MV		17
++#define  THRESHOLD_1200MV		32
++#define  THRESHOLD_2057MV		52
++#define S2MU106_REG_PLUG_DEBOUNCE_L	0x20
++#define S2MU106_REG_PLUG_DEBOUNCE_H	0x21
++#define S2MU106_REG_PLUG_CTRL_SET_MON	0x22
++#define  SET_MON_RD			BIT(3)
++#define S2MU106_REG_PLUG_CTRL_CC_HOLD	0x26
++#define  CC_HOLD_SUPPORT_ACC		BIT(7)
++#define S2MU106_REG_PLUG_CTRL_RpRd	0x27
++#define  RPRD_FSM_MANUAL_EN		BIT(2)
++#define S2MU106_REG_PLUG_CTRL_CC12	0x28
++#define  CC12_FSM_MANUAL_INPUT		GENMASK(3, 0)
++#define  CC12_CC_MANUAL			GENMASK(6, 4)
++#define S2MU106_REG_PLUG_CTRL		0x2e
++#define  PLUG_CTRL_SSM_DISABLE		BIT(0)
++#define  PLUG_CTRL_VDM_DISABLE		BIT(1)
++#define  PLUG_CTRL_UFP_ATTACH_OPT_EN	BIT(5)
++#define  PLUG_CTRL_ECO_SRC_CAP_RDY	BIT(6)
++#define S2MU106_REG_INT_MASK0		0x3e
++#define S2MU106_REG_MSG_SEND_CON	0x90
++#define  MSG_SEND_CON_HARD_EN		BIT(6)
++#define S2MU106_REG_ADC_STATUS		0xb2
++#define S2MU106_REG_PLUG_MON1		0xb3
++#define  PLUG_MON1_CC1			GENMASK(2, 0)
++#define  PLUG_MON1_CC2			GENMASK(5, 3)
++#define S2MU106_REG_PLUG_MON2		0xb4
++#define  PLUG_MON2_ATTACH_DONE		BIT(1)
++#define  PLUG_MON2_SINK_SEL		BIT(2)
++#define  PLUG_MON2_SOURCE_SEL		BIT(3)
++#define S2MU106_REG_PLUG_FSM_MON	0xb7
++#define S2MU106_REG_INT_STATUS0		0xe0
++#define  INT_STATUS4_USB_DETACH		BIT(4)
++#define  INT_STATUS4_PLUG_IRQ		BIT(5)
++#define  INT_STATUS4_CC12_DET_IRQ	BIT(6)
++
++#define S2MU106_NUM_INT			7
++/* CC monitor value meaning "Rp seen from the source" (downstream cc*_val == 2) */
++#define CC_MON_RP			2
++
++struct s2mu106_typec {
++	struct device *dev;
++	struct regmap *regmap;
++	struct typec_port *port;
++	struct typec_partner *partner;
++	struct typec_capability cap;
++	struct mutex lock;
++};
++
++static const struct regmap_config s2mu106_typec_regmap = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = 0xff,
++};
++
++static int s2mu106_update(struct s2mu106_typec *s, u8 reg, u8 mask, u8 val)
++{
++	return regmap_update_bits(s->regmap, reg, mask, val);
++}
++
++static void s2mu106_dump(struct s2mu106_typec *s, const char *when)
++{
++	unsigned int port = 0, msg = 0, ctrl = 0, mon1 = 0, mon2 = 0, fsm = 0, lpm = 0;
++
++	regmap_read(s->regmap, S2MU106_REG_PD_CTRL, &lpm);
++	regmap_read(s->regmap, S2MU106_REG_PLUG_CTRL_PORT, &port);
++	regmap_read(s->regmap, S2MU106_REG_PLUG_CTRL_MSG, &msg);
++	regmap_read(s->regmap, S2MU106_REG_PLUG_CTRL, &ctrl);
++	regmap_read(s->regmap, S2MU106_REG_PLUG_MON1, &mon1);
++	regmap_read(s->regmap, S2MU106_REG_PLUG_MON2, &mon2);
++	regmap_read(s->regmap, S2MU106_REG_PLUG_FSM_MON, &fsm);
++	dev_info(s->dev,
++		 "%s: pd_ctrl=%#04x port=%#04x msg=%#04x plug_ctrl=%#04x mon1=%#04x mon2=%#04x fsm=%#04x\n",
++		 when, lpm, port, msg, ctrl, mon1, mon2, fsm);
++}
++
++/* Same sequence as s2mu106_usbpd_reg_init() downstream */
++static int s2mu106_hw_init(struct s2mu106_typec *s)
++{
++	struct regmap *r = s->regmap;
++	u8 ints[S2MU106_NUM_INT];
++	int ret;
++
++	ret = s2mu106_update(s, S2MU106_REG_PLUG_CTRL_CC12, CC12_CC_MANUAL, 0);
++	if (ret)
++		return ret;
++	s2mu106_update(s, S2MU106_REG_PHY_CTRL_IFG, PHY_CTRL_IFG,
++		       FIELD_PREP(PHY_CTRL_IFG, PHY_IFG_35US));
++	s2mu106_update(s, S2MU106_REG_MSG_SEND_CON, MSG_SEND_CON_HARD_EN,
++		       MSG_SEND_CON_HARD_EN);
++	s2mu106_update(s, S2MU106_REG_PLUG_CTRL_VBUS_MUX, VBUS_MUX_RD_OR_VBUS_SEL, 0);
++	s2mu106_update(s, S2MU106_REG_ANALOG_OTP_0A, ANALOG_OTP_0A_OVP_ON,
++		       ANALOG_OTP_0A_OVP_ON);
++	s2mu106_update(s, S2MU106_REG_PD_CTRL_2, PD_CTRL_2_CC_OCP,
++		       FIELD_PREP(PD_CTRL_2_CC_OCP, CC_OCP_575MV));
++	s2mu106_update(s, S2MU106_REG_PLUG_CTRL_SET_MON, SET_MON_RD, SET_MON_RD);
++	regmap_write(r, S2MU106_REG_PHY_CTRL_00, 0x80);
++	s2mu106_update(s, S2MU106_REG_BMC_CTRL, BIT(2), BIT(2));
++	/* plug debounce 0x0f3c = 13 ms */
++	regmap_write(r, S2MU106_REG_PLUG_DEBOUNCE_L, 0x3c);
++	regmap_write(r, S2MU106_REG_PLUG_DEBOUNCE_H, 0x0f);
++	s2mu106_update(s, S2MU106_REG_PLUG_CTRL_CC_HOLD, CC_HOLD_SUPPORT_ACC,
++		       CC_HOLD_SUPPORT_ACC);
++	/* no PD state machine, no VDM; keep the UFP attach option */
++	regmap_write(r, S2MU106_REG_PLUG_CTRL,
++		     PLUG_CTRL_SSM_DISABLE | PLUG_CTRL_VDM_DISABLE |
++		     PLUG_CTRL_UFP_ATTACH_OPT_EN | PLUG_CTRL_ECO_SRC_CAP_RDY);
++	regmap_write(r, S2MU106_REG_PLUG_CTRL_SET_RD_2, THRESHOLD_600MV);
++	regmap_write(r, S2MU106_REG_PLUG_CTRL_SET_RP_2, THRESHOLD_1200MV);
++	regmap_write(r, S2MU106_REG_PLUG_CTRL_SET_RD, THRESHOLD_257MV | 0x40);
++	regmap_write(r, S2MU106_REG_PLUG_CTRL_SET_RP, THRESHOLD_2057MV);
++
++	/* hand the CC lines back to the hardware state machine */
++	s2mu106_update(s, S2MU106_REG_PLUG_CTRL_RpRd, RPRD_FSM_MANUAL_EN, 0);
++	s2mu106_update(s, S2MU106_REG_PLUG_CTRL_CC12, CC12_FSM_MANUAL_INPUT, 0);
++
++	/* fixed sink: present Rd only (UFP port mode), sink + UFP roles */
++	/* downstream leaves 0xd3 here (DRP); we use UFP with the same other bits */
++	regmap_write(r, S2MU106_REG_PLUG_CTRL_PORT,
++		     FIELD_PREP(PLUG_CTRL_PORT_MODE, PORT_MODE_UFP) |
++		     FIELD_PREP(PLUG_CTRL_PORT_RP_SEL, RP_SEL_80UA) |
++		     PLUG_CTRL_PORT_DET_BAT_DIS | PLUG_CTRL_PORT_DET_OCP_DIS);
++	s2mu106_update(s, S2MU106_REG_PLUG_CTRL_MSG,
++		       PLUG_CTRL_MSG_DATA_ROLE_DFP | PLUG_CTRL_MSG_POWER_ROLE_SRC, 0);
++
++	/* leave low power mode, keep VBUS wakeup on */
++	s2mu106_update(s, S2MU106_REG_PD_TRIM, PD_TRIM_VBUS_WAKEUP_DIS, 0);
++	s2mu106_update(s, S2MU106_REG_PD_CTRL, PD_CTRL_LPM_EN, 0);
++
++	/* only plug events: unmask INT4 PLUG / USB_DETACH / CC12_DET */
++	memset(ints, 0xff, sizeof(ints));
++	ints[4] &= ~(INT_STATUS4_PLUG_IRQ | INT_STATUS4_USB_DETACH |
++		     INT_STATUS4_CC12_DET_IRQ);
++	ret = regmap_bulk_write(r, S2MU106_REG_INT_MASK0, ints, sizeof(ints));
++	if (ret)
++		return ret;
++	/* clear stale status */
++	return regmap_bulk_read(r, S2MU106_REG_INT_STATUS0, ints, sizeof(ints));
++}
++
++static void s2mu106_update_state(struct s2mu106_typec *s)
++{
++	unsigned int mon1, mon2;
++	struct typec_partner_desc desc = { .usb_pd = false };
++	bool attached;
++
++	if (regmap_read(s->regmap, S2MU106_REG_PLUG_MON1, &mon1) ||
++	    regmap_read(s->regmap, S2MU106_REG_PLUG_MON2, &mon2))
++		return;
++
++	attached = (mon2 & PLUG_MON2_ATTACH_DONE) && (mon2 & PLUG_MON2_SINK_SEL);
++
++	mutex_lock(&s->lock);
++	if (attached && !s->partner) {
++		enum typec_orientation o = TYPEC_ORIENTATION_NONE;
++
++		if (FIELD_GET(PLUG_MON1_CC1, mon1) == CC_MON_RP)
++			o = TYPEC_ORIENTATION_NORMAL;
++		else if (FIELD_GET(PLUG_MON1_CC2, mon1) == CC_MON_RP)
++			o = TYPEC_ORIENTATION_REVERSE;
++
++		desc.accessory = TYPEC_ACCESSORY_NONE;
++		s->partner = typec_register_partner(s->port, &desc);
++		if (IS_ERR(s->partner)) {
++			dev_err(s->dev, "cannot register partner: %pe\n", s->partner);
++			s->partner = NULL;
++		}
++		typec_set_orientation(s->port, o);
++		typec_set_pwr_role(s->port, TYPEC_SINK);
++		typec_set_data_role(s->port, TYPEC_DEVICE);
++		typec_set_pwr_opmode(s->port, TYPEC_PWR_MODE_USB);
++		dev_info(s->dev, "attached to a source (cc1=%lu cc2=%lu)\n",
++			 FIELD_GET(PLUG_MON1_CC1, mon1), FIELD_GET(PLUG_MON1_CC2, mon1));
++	} else if (!attached && s->partner) {
++		typec_unregister_partner(s->partner);
++		s->partner = NULL;
++		typec_set_orientation(s->port, TYPEC_ORIENTATION_NONE);
++		dev_info(s->dev, "detached\n");
++	}
++	mutex_unlock(&s->lock);
++}
++
++static irqreturn_t s2mu106_typec_irq(int irq, void *data)
++{
++	struct s2mu106_typec *s = data;
++	u8 ints[S2MU106_NUM_INT];
++
++	if (regmap_bulk_read(s->regmap, S2MU106_REG_INT_STATUS0, ints, sizeof(ints)))
++		return IRQ_NONE;
++
++	dev_dbg(s->dev, "irq status4=%#04x\n", ints[4]);
++	s2mu106_update_state(s);
++
++	return IRQ_HANDLED;
++}
++
++static int s2mu106_typec_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct s2mu106_typec *s;
++	int ret;
++
++	s = devm_kzalloc(dev, sizeof(*s), GFP_KERNEL);
++	if (!s)
++		return -ENOMEM;
++	s->dev = dev;
++	mutex_init(&s->lock);
++	i2c_set_clientdata(client, s);
++
++	s->regmap = devm_regmap_init_i2c(client, &s2mu106_typec_regmap);
++	if (IS_ERR(s->regmap))
++		return dev_err_probe(dev, PTR_ERR(s->regmap), "regmap init failed\n");
++
++	s2mu106_dump(s, "boot state");
++
++	ret = s2mu106_hw_init(s);
++	if (ret)
++		return dev_err_probe(dev, ret, "hardware init failed\n");
++
++	s->cap.type = TYPEC_PORT_SNK;
++	s->cap.data = TYPEC_PORT_UFP;
++	s->cap.revision = USB_TYPEC_REV_1_2;
++	s->cap.orientation_aware = true;
++	s->cap.fwnode = device_get_named_child_node(dev, "connector");
++
++	s->port = typec_register_port(dev, &s->cap);
++	if (IS_ERR(s->port)) {
++		fwnode_handle_put(s->cap.fwnode);
++		return dev_err_probe(dev, PTR_ERR(s->port), "cannot register port\n");
++	}
++
++	if (client->irq) {
++		ret = devm_request_threaded_irq(dev, client->irq, NULL,
++						s2mu106_typec_irq, IRQF_ONESHOT,
++						dev_name(dev), s);
++		if (ret) {
++			typec_unregister_port(s->port);
++			fwnode_handle_put(s->cap.fwnode);
++			return dev_err_probe(dev, ret, "cannot request irq\n");
++		}
++	} else {
++		dev_warn(dev, "no interrupt, attach changes will not be seen\n");
++	}
++
++	/* let the state machine settle after leaving LPM */
++	msleep(50);
++	s2mu106_dump(s, "after init");
++	s2mu106_update_state(s);
++
++	return 0;
++}
++
++static void s2mu106_typec_remove(struct i2c_client *client)
++{
++	struct s2mu106_typec *s = i2c_get_clientdata(client);
++
++	disable_irq(client->irq);
++	if (s->partner)
++		typec_unregister_partner(s->partner);
++	typec_unregister_port(s->port);
++	fwnode_handle_put(s->cap.fwnode);
++}
++
++/*
++ * The S2MU106 stays powered from the battery across reboots. Leave it the
++ * way Samsung's driver programs it (values read back under TWRP), so the
++ * downstream kernels (recovery, stock) find what they expect.
++ */
++static void s2mu106_typec_shutdown(struct i2c_client *client)
++{
++	struct s2mu106_typec *s = i2c_get_clientdata(client);
++	static const u8 masks[S2MU106_NUM_INT] = {
++		0xfc, 0x4c, 0x33, 0xdf, 0xc5, 0xfb, 0xff
++	};
++
++	if (client->irq)
++		disable_irq(client->irq);
++	regmap_bulk_write(s->regmap, S2MU106_REG_INT_MASK0, masks, sizeof(masks));
++	regmap_write(s->regmap, S2MU106_REG_PLUG_CTRL_PORT, 0xd3);
++}
++
++static const struct of_device_id s2mu106_typec_of_match[] = {
++	{ .compatible = "samsung,s2mu106-typec" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, s2mu106_typec_of_match);
++
++static const struct i2c_device_id s2mu106_typec_id[] = {
++	{ "s2mu106-typec" },
++	{ }
++};
++MODULE_DEVICE_TABLE(i2c, s2mu106_typec_id);
++
++static struct i2c_driver s2mu106_typec_driver = {
++	.driver = {
++		.name = "s2mu106-typec",
++		.of_match_table = s2mu106_typec_of_match,
++	},
++	.probe = s2mu106_typec_probe,
++	.remove = s2mu106_typec_remove,
++	.shutdown = s2mu106_typec_shutdown,
++	.id_table = s2mu106_typec_id,
++};
++module_i2c_driver(s2mu106_typec_driver);
++
++MODULE_DESCRIPTION("Samsung S2MU106 USB Type-C port controller (sink only)");
++MODULE_LICENSE("GPL");
+diff --git a/include/linux/soc/samsung/exynos-regs-pmu.h b/include/linux/soc/samsung/exynos-regs-pmu.h
+index db8a7ca81..3c66020ce 100644
+--- a/include/linux/soc/samsung/exynos-regs-pmu.h
++++ b/include/linux/soc/samsung/exynos-regs-pmu.h
+@@ -357,6 +357,9 @@
+ #define EXYNOS5_AUTO_WDTRESET_DISABLE				0x0408
+ #define EXYNOS5_MASK_WDTRESET_REQUEST				0x040C
+ #define EXYNOS5_USBDRD_PHY_CONTROL				0x0704
++
++/* Exynos7885 */
++#define EXYNOS7885_USBDRD_PHY_CONTROL				0x0674
+ #define EXYNOS5_DPTX_PHY_CONTROL				0x0720
+ 
+ #define EXYNOS5_USE_RETENTION			BIT(4)

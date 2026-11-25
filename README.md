@@ -4,6 +4,10 @@ Gentoo arm64 (OpenRC, merged-usr, profile `default/linux/arm64/23.0/desktop/plas
 running natively on a Galaxy A40 (Exynos 7904), with KDE Plasma (X11 session on fbdev),
 touchscreen, Wi-Fi, an on-screen keyboard, and USB networking to a PC.
 
+> [!NOTE]
+> This `mainline` branch also has work in progress on a **mainline Linux 7.4** kernel
+> (touchscreen and KDE work, USB networking and Wi-Fi not yet): see [`mainline/`](mainline/README.md).
+
 ## What works
 
 - Boot straight into Gentoo from the boot partition (custom kernel + tiny initramfs)

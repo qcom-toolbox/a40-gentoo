@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Samsung Galaxy A40 (SM-A405F, Exynos 7904) device tree source
+ *
+ * Based on exynos7885-jackpotlte.dts. Values taken from the stock A40
+ * DTB/DTBO (bootloader A405FNXXU4CWC3).
+ */
+
+/dts-v1/;
+#include "exynos7885.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/usb/pd.h>
+
+/ {
+	model = "Samsung Galaxy A40";
+	compatible = "samsung,a40", "samsung,exynos7885";
+	chassis-type = "handset";
+
+	aliases {
+		mmc0 = &mmc_0;
+		i2c1 = &i2c_1;
+		display0 = &framebuffer0;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		stdout-path = "display0";
+
+		/* Framebuffer left set up by S-Boot (stock fb_handover region) */
+		framebuffer0: framebuffer@ec000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0xec000000 (1080 * 2340 * 4)>;
+			width = <1080>;
+			height = <2340>;
+			stride = <(1080 * 4)>;
+			format = "a8r8g8b8";
+		};
+	};
+
+	/* 4 GiB, holes as in the stock DTB */
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x3da00000>,
+		      <0x0 0xc0000000 0x40000000>,
+		      <0x8 0x80000000 0x80000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		framebuffer@ec000000 {
+			reg = <0x0 0xec000000 0x1400000>;
+			no-map;
+		};
+
+		/* Firmware regions from the stock DTB, kept out of Linux's way */
+		modem@f5400000 {
+			reg = <0x0 0xf5400000 0x8800000>;
+			no-map;
+		};
+
+		cp-ram-logging@fdc00000 {
+			reg = <0x0 0xfdc00000 0x2000000>;
+			no-map;
+		};
+
+		gnss@ffc00000 {
+			reg = <0x0 0xffc00000 0x400000>;
+			no-map;
+		};
+
+		tima@b8000000 {
+			reg = <0x0 0xb8000000 0x200000>;
+			no-map;
+		};
+
+		sec-debug-magic@80000000 {
+			reg = <0x0 0x80000000 0x1000>;
+			no-map;
+		};
+
+		seclog@c0000000 {
+			reg = <0x0 0xc0000000 0x80000>;
+			no-map;
+		};
+
+		wifibt@e9000000 {
+			reg = <0x0 0xe9000000 0x400000>;
+			no-map;
+		};
+
+		abox@e9400000 {
+			reg = <0x0 0xe9400000 0x400000>;
+			no-map;
+		};
+
+		ramoops@bd800000 {
+			compatible = "ramoops";
+			reg = <0x0 0xbd800000 0x200000>;
+			record-size = <0x40000>;
+			console-size = <0x100000>;
+			pmsg-size = <0x40000>;
+		};
+	};
+
+	/* 3.3 V touchscreen supply, GPIO-switched (stock "tsp_avdd") */
+	tsp_avdd: regulator-tsp-avdd {
+		compatible = "regulator-fixed";
+		regulator-name = "tsp_avdd";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpg2 1 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&key_volup &key_voldown &key_power>;
+
+		volup-key {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&gpa1 5 GPIO_ACTIVE_LOW>;
+		};
+
+		voldown-key {
+			label = "Volume Down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpios = <&gpa1 6 GPIO_ACTIVE_LOW>;
+		};
+
+		power-key {
+			label = "Power";
+			linux,code = <KEY_POWER>;
+			gpios = <&gpa1 7 GPIO_ACTIVE_LOW>;
+			wakeup-source;
+		};
+	};
+};
+
+&i2c_0 {
+	status = "okay";
+
+	/* S2MU106 USB-PD / Type-C block */
+	usb-typec@3c {
+		compatible = "samsung,s2mu106-typec";
+		reg = <0x3c>;
+		interrupt-parent = <&gpa2>;
+		interrupts = <3 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&usbpd_irq>;
+
+		connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			data-role = "device";
+			power-role = "sink";
+			sink-pdos = <PDO_FIXED(5000, 2000, PDO_FIXED_USB_COMM)>;
+			op-sink-microwatt = <10000000>;
+		};
+	};
+};
+
+/* S2MU106 (USB-C / MUIC / charger) lives here at 0x3d/0x3e; no mainline driver yet */
+&i2c_4 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	/* Zinitix ZT7548 (BT5xx register map), firmware already in its flash */
+	touchscreen@20 {
+		compatible = "zinitix,bt548";
+		reg = <0x20>;
+		interrupt-parent = <&gpa0>;
+		/* level, not edge: a missed edge leaves INT low and kills touch */
+		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tsp_irq>;
+		vcca-supply = <&tsp_avdd>;
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <2340>;
+	};
+};
+
+&i2c_1 {
+	status = "okay";
+};
+
+&mmc_0 {
+	/* HS200 only for bring-up; HS400 can be enabled once this is stable */
+	mmc-hs200-1_8v;
+	cap-mmc-highspeed;
+	non-removable;
+	card-detect-delay = <200>;
+	clock-frequency = <800000000>;
+	bus-width = <8>;
+	samsung,dw-mshc-ciu-div = <3>;
+	samsung,dw-mshc-sdr-timing = <0 4>;
+	samsung,dw-mshc-ddr-timing = <2 4>;
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&sd0_clk_fast_slew_rate_3x &sd0_cmd &sd0_rdqs
+		     &sd0_bus1 &sd0_bus4 &sd0_bus8>;
+
+	status = "okay";
+};
+
+&usbdrd {
+	status = "okay";
+};
+
+&usbdrd_dwc3 {
+	/* Gadget only for now: no USB-C role/VBUS detection (S2MU106) yet */
+	dr_mode = "peripheral";
+	maximum-speed = "high-speed";
+	/* 8-bit UTMI+, as programmed by the Samsung kernel (GUSB2PHYCFG 0x40102400) */
+	phy_type = "utmi";
+	snps,dis_u2_susphy_quirk;
+	snps,dis_enblslpm_quirk;
+};
+
+&usbdrd_phy {
+	status = "okay";
+};
+
+&oscclk {
+	clock-frequency = <26000000>;
+};
+
+&pinctrl_alive {
+	key_volup: key-volup-pins {
+		samsung,pins = "gpa1-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	key_voldown: key-voldown-pins {
+		samsung,pins = "gpa1-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	tsp_irq: tsp-irq-pins {
+		samsung,pins = "gpa0-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	usbpd_irq: usbpd-irq-pins {
+		samsung,pins = "gpa2-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	key_power: key-power-pins {
+		samsung,pins = "gpa1-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+};
+
+&pmu_system_controller {
+	/* Same registers as Samsung's exynos-reboot.c */
+	syscon-reboot {
+		compatible = "syscon-reboot";
+		offset = <0x400>;	/* PMU_SWRESET */
+		value = <0x1>;
+		mask = <0x1>;
+	};
+
+	/* Samsung S-Boot reads the boot mode from INFORM3 (as on Exynos 7870) */
+	reboot-mode-inform3 {
+		compatible = "syscon-reboot-mode";
+		offset = <0x080c>;	/* PMU_INFORM3 */
+		mode-bootloader = <0x1234567d>;
+		mode-download = <0x12345671>;
+		mode-recovery = <0x12345674>;
+	};
+
+};

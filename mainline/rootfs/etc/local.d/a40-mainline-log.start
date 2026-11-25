@@ -1,0 +1,36 @@
+#!/bin/sh
+# A40 mainline bring-up logging (does nothing on the 4.4 kernel).
+case "$(uname -r)" in 4.4.*) exit 0 ;; esac
+d=/var/log/a40-mainline; mkdir -p $d
+# keep the previous boot's logs and any pstore (ramoops) records from it
+rm -rf $d/prev; mkdir -p $d/prev
+mv $d/*.txt $d/prev/ 2>/dev/null
+mountpoint -q /sys/fs/pstore || mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+cp -a /sys/fs/pstore/. $d/prev/pstore/ 2>/dev/null
+(
+	sleep 20
+	{ uname -a; echo; ls -l /sys/class/udc; cat /sys/class/udc/*/state 2>&1; echo;
+	  ip addr; echo; ip route; } > $d/usb-net.txt 2>&1
+	rc-status -a > $d/rc-status.txt 2>&1
+	mountpoint -q /sys/kernel/debug || mount -t debugfs none /sys/kernel/debug
+	for f in regdump link_state; do cat /sys/kernel/debug/usb/13600000.usb/$f > $d/dwc3-$f.txt 2>&1; done
+	cat /proc/bus/input/devices > $d/input-devices.txt 2>&1
+	# raw touch events (struct input_event, 24 bytes each) to check finger-up reports
+	for e in /sys/class/input/event*; do
+		grep -q Zinitix $e/device/name 2>/dev/null && cat /dev/input/${e##*/} > $d/touch-events.bin &
+	done
+	# heartbeat: if this keeps counting after a freeze, the kernel was alive
+	n=0
+	while :; do
+		n=$((n + 1))
+		{ echo "$n $(cut -d' ' -f1 /proc/uptime) $(cut -d' ' -f1-3 /proc/loadavg)"; grep -E "gpa|zinitix|i2c|s2mu|usb|13870000" /proc/interrupts; } > $d/heartbeat.txt
+		dmesg > $d/dmesg.txt 2>&1
+		echo "$n $(md5sum /dev/fb0 | cut -c1-12)" >> $d/fb-hash.txt
+		# DECON: GLOBAL_CONTROL, INT_ENABLE, INT_PENDING, SHADOW_UPDATE, HW_SW_TRIG; GPIO gpg1/gpg2 CON+DAT
+		P=/usr/local/bin/a40-peek
+		echo "$n $(cut -d' ' -f1 /proc/uptime) decon $($P 0x14860000 1 | cut -d' ' -f2) $($P 0x14860040 1 | cut -d' ' -f2) $($P 0x1486004c 1 | cut -d' ' -f2) $($P 0x14860060 1 | cut -d' ' -f2) $($P 0x14860070 1 | cut -d' ' -f2) gpg1 $($P 0x139b0140 2 | cut -d' ' -f2 | tr '\n' ' ')gpg2 $($P 0x139b0160 2 | cut -d' ' -f2 | tr '\n' ' ')" >> $d/display.txt
+		top -b -n1 | head -15 > $d/top.txt 2>&1
+		sync
+		sleep 3
+	done
+) &
