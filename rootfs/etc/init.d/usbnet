@@ -57,7 +57,7 @@ start() {
 	ip link set "$iface" up && ip addr add "$USBNET_ADDR" dev "$iface"
 	local rc=$?
 	# Internet via the PC on the other end of the cable (PC must NAT 172.16.42.0/24)
-	[ -n "$USBNET_GATEWAY" ] && ip route replace default via "$USBNET_GATEWAY" dev "$iface" metric 900
+	[ -n "$USBNET_GATEWAY" ] && ip route replace default via "$USBNET_GATEWAY" dev "$iface" metric 30000
 	eend $rc "configured $iface as $USBNET_ADDR"
 }
 

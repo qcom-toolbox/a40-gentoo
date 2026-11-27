@@ -4,9 +4,8 @@ Gentoo + KDE Plasma booting on a **mainline Linux 7.4** kernel instead of
 Samsung's 4.4.177, on the same rootfs (userdata, `mmcblk0p32`).
 
 > [!WARNING]
-> Experimental. Wi-Fi does **not** work on this kernel; USB networking (NCM) and
-> SSH do. Keep TWRP on the recovery partition and a copy of your working 4.4
-> `boot.img` to flash back.
+> Experimental. USB networking (NCM)/SSH and Wi-Fi work on this kernel. Keep TWRP
+> on the recovery partition and a copy of your working 4.4 `boot.img` to flash back.
 
 ## What works
 
@@ -19,13 +18,13 @@ Samsung's 4.4.177, on the same rootfs (userdata, `mmcblk0p32`).
 | Touchscreen | Zinitix ZT7548 with mainline `zinitix` driver (`zinitix,bt548`), via libinput |
 | Buttons | Volume up/down, power (`gpio-keys`) |
 | USB | DWC3 gadget, USB 2.0 high speed (480 Mbit/s), configfs NCM: `usb0` 172.16.42.1, SSH |
+| Wi-Fi | Samsung SCSC mx140 (`scsc_wlbt` 5.62, out-of-tree modules in `scsc/`), 2.4 + 5 GHz, WPA2 via NetworkManager; ~26 Mbit/s down, ~32 Mbit/s up measured |
 | Reboot | `reboot`, `reboot recovery` (TWRP), `reboot download` via PMU INFORM3 |
 | Crash logs | ramoops at `0xbd800000`, soft-lockup / hung-task panic |
 
 ## What does not work yet
 
-- **Wi-Fi / Bluetooth**: Samsung SCSC (`scsc_wlbt`, "Maxwell") has no mainline
-  driver; not realistic to port in the short term.
+- **Bluetooth** (SCSC `scsc_bt`), Wi-Fi hotspot/P2P/TDLS (not built or untested).
 - **Power off**: no PMIC power-off driver; elogind's default `HandlePowerKey=poweroff`
   leaves the phone hung, so do not press power in KDE.
 - Battery / charging, audio, sensors, modem, camera, GPU (no DECON/DSI driver,
@@ -45,6 +44,9 @@ Samsung's 4.4.177, on the same rootfs (userdata, `mmcblk0p32`).
 | `tools/build-mainline-linux.sh` | Builds `boot-mainline.img` on Linux with a GNU cross toolchain (crossdev `aarch64-unknown-linux-gnu`, GCC 8.5 is enough) |
 | `tools/build-mainline-macos.sh` | Builds `boot-mainline.img` on macOS with Homebrew LLVM |
 | `tools/env-macos.sh`, `tools/macos-hostinc/` | GNU tools PATH and host-header shims to build the kernel on macOS |
+| `scsc/` | Samsung SCSC 5.62 Wi-Fi driver from the A40 kernel, ported to Linux 7.4 (`Kbuild`, `a40.h` options, `include/a40-compat.h` + small compat headers) |
+| `tools/build-scsc-modules.sh` | Builds the four SCSC modules against the kernel tree, optionally stages them under `usr/lib/modules` |
+| `rootfs/etc/conf.d/modules.a40` | OpenRC: load the SCSC modules on the 7.4 kernel only |
 | `rootfs/etc/local.d/a40-mainline-log.start` | Mainline-only logger: dmesg, heartbeat, touch events, DECON/GPIO state to `/var/log/a40-mainline/` |
 | `rootfs/etc/X11/xorg.conf.d/41-a40-touch-mainline.conf` | libinput rule for the mainline touchscreen name |
 
@@ -101,6 +103,33 @@ adb push mainline/rootfs/etc/local.d/a40-mainline-log.start /data/etc/local.d/
 adb push mainline/rootfs/etc/X11/xorg.conf.d/41-a40-touch-mainline.conf /data/etc/X11/xorg.conf.d/
 adb shell chmod 755 /data/etc/local.d/a40-mainline-log.start
 ```
+
+## Wi-Fi (SCSC mx140)
+
+```sh
+LINUX=/path/to/linux STAGE=/tmp/a40-mod mainline/tools/build-scsc-modules.sh
+tar -C /tmp/a40-mod -cf - usr | ssh root@172.16.42.1 'tar -C / -xf - && depmod -a 7.4.0-rc4-a40+'
+# then append rootfs/etc/conf.d/modules.a40 to /etc/conf.d/modules
+```
+
+Firmware and MAC come from the 4.4 setup: `/lib/firmware/postmarketos/mx140/`
+(`mx140.bin`, `*.hcf`, `conf/wlan/mac.txt`). Modules: `scsc_logring` (Samsung log
+ring), `scsc_platform_mif` (Exynos7885 WLBT glue: PMU, mailboxes, 4 MB shared RAM at
+`0xe9000000`), `scsc_mx` (firmware manager), `scsc_wlan` (cfg80211 driver).
+
+Port notes:
+- The driver is the A40's own SCSC **5.62** (matches its `mx140.bin`); the newer
+  11.19 driver ported for the Galaxy Tab S6 Lite
+  ([gta4xlwifi-mainline-pmos](https://github.com/Fabio-San/gta4xlwifi-mainline-pmos))
+  uses a 12 MB memory layout that would overlap ABOX on the A40, but its Linux 7.3
+  port patch was applied where it fit and used as the guide for the rest.
+- Mainline replacements: `memory-region` + `memremap(WC)` for the shared RAM,
+  TZASC via a raw SMC `0x82000710`, IRQs by name, the WLBT/CP shared regulator via
+  PMU `0x3648` bit 2, `kernel_read()` for firmware files, `timer_setup()`, 7.4
+  `cfg80211_ops` signatures (keys take `enum nl80211_key_type`, cookies by value).
+- Not built: NCHO/WES, GSCAN/vendor nl80211, wifilogger, MMAP, wlbtd, BT.
+- Gentoo is merged-usr: install modules under `/usr/lib/modules`; extracting a
+  `lib/` tree onto `/` replaces the `/lib` symlink and breaks every program.
 
 ## Bring-up notes
 

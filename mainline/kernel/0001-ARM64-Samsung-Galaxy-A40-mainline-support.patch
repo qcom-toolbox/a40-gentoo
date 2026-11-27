@@ -12,10 +12,10 @@ index 7534b773d..2f2506533 100644
  	exynos5433-tm2e.dtb		\
 diff --git a/arch/arm64/boot/dts/exynos/exynos7885-a40.dts b/arch/arm64/boot/dts/exynos/exynos7885-a40.dts
 new file mode 100644
-index 000000000..a2c247555
+index 000000000..7ec5e08aa
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/exynos7885-a40.dts
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,320 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Samsung Galaxy A40 (SM-A405F, Exynos 7904) device tree source
@@ -109,7 +109,7 @@ index 000000000..a2c247555
 +			no-map;
 +		};
 +
-+		wifibt@e9000000 {
++		wlbt_reserved: wifibt@e9000000 {
 +			reg = <0x0 0xe9000000 0x400000>;
 +			no-map;
 +		};
@@ -229,6 +229,24 @@ index 000000000..a2c247555
 +		     &sd0_bus1 &sd0_bus4 &sd0_bus8>;
 +
 +	status = "okay";
++};
++
++&soc {
++	/*
++	 * Samsung SCSC "Maxwell" WLBT (mx140), as in the stock exynos7885.dtsi;
++	 * driven by the out-of-tree scsc_platform_mif/scsc_mx/scsc_wlan modules.
++	 */
++	wifi@120c0000 {
++		compatible = "samsung,scsc_wifibt";
++		reg = <0x120c0000 0x180>,	/* R4 mailbox */
++		      <0x120e0000 0x180>;	/* M4 mailbox */
++		interrupts = <GIC_SPI 57 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 21 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 286 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "MBOX", "ALIVE", "WDOG";
++		memory-region = <&wlbt_reserved>;
++		samsung,syscon-phandle = <&pmu_system_controller>;
++	};
 +};
 +
 +&usbdrd {
