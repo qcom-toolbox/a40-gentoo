@@ -19,12 +19,13 @@ Samsung's 4.4.177, on the same rootfs (userdata, `mmcblk0p32`).
 | Buttons | Volume up/down, power (`gpio-keys`) |
 | USB | DWC3 gadget, USB 2.0 high speed (480 Mbit/s), configfs NCM: `usb0` 172.16.42.1, SSH |
 | Wi-Fi | Samsung SCSC mx140 (`scsc_wlbt` 5.62, out-of-tree modules in `scsc/`), 2.4 + 5 GHz, WPA2 via NetworkManager; ~26 Mbit/s down, ~32 Mbit/s up measured |
+| Bluetooth | SCSC `scsc_bt` + BlueZ glue (`hci0`, BT 5.0, Samsung 0x0075), BlueZ 5.87 / Bluedevil; scan works, Wi-Fi unaffected |
 | Reboot | `reboot`, `reboot recovery` (TWRP), `reboot download` via PMU INFORM3 |
 | Crash logs | ramoops at `0xbd800000`, soft-lockup / hung-task panic |
 
 ## What does not work yet
 
-- **Bluetooth** (SCSC `scsc_bt`), Wi-Fi hotspot/P2P/TDLS (not built or untested).
+- Wi-Fi hotspot/P2P/TDLS, Bluetooth audio (A2DP) and HID pairing not tested yet.
 - **Power off**: no PMIC power-off driver; elogind's default `HandlePowerKey=poweroff`
   leaves the phone hung, so do not press power in KDE.
 - Battery / charging, audio, sensors, modem, camera, GPU (no DECON/DSI driver,
@@ -113,7 +114,9 @@ tar -C /tmp/a40-mod -cf - usr | ssh root@172.16.42.1 'tar -C / -xf - && depmod -
 ```
 
 Firmware and MAC come from the 4.4 setup: `/lib/firmware/postmarketos/mx140/`
-(`mx140.bin`, `*.hcf`, `conf/wlan/mac.txt`). Modules: `scsc_logring` (Samsung log
+(`mx140.bin`, `*.hcf`, `conf/wlan/mac.txt`). Bluetooth also needs
+`conf/bt_addr` with the address from `efs:/bluetooth/bt_addr` (`XX:XX:XX:XX:XX:XX`),
+the `CONFIG_BT*` options in the fragment and `rc-update add bluetooth default`. Modules: `scsc_logring` (Samsung log
 ring), `scsc_platform_mif` (Exynos7885 WLBT glue: PMU, mailboxes, 4 MB shared RAM at
 `0xe9000000`), `scsc_mx` (firmware manager), `scsc_wlan` (cfg80211 driver).
 
@@ -127,7 +130,14 @@ Port notes:
   TZASC via a raw SMC `0x82000710`, IRQs by name, the WLBT/CP shared regulator via
   PMU `0x3648` bit 2, `kernel_read()` for firmware files, `timer_setup()`, 7.4
   `cfg80211_ops` signatures (keys take `enum nl80211_key_type`, cookies by value).
-- Not built: NCHO/WES, GSCAN/vendor nl80211, wifilogger, MMAP, wlbtd, BT.
+- Kernel threads keep the old initramfs root (PID 1 switches root by MS_MOVE +
+  chroot), so the driver resolves all paths from PID 1's root
+  (`a40_filp_open()`/`a40_kern_path()` in `include/a40-compat.h`). Without it,
+  opening BT from the HCI power-on worker cannot read its files and the firmware
+  panics (0x1068).
+- Bluetooth: Samsung's in-tree BlueZ bridge (`bt/scsc_bluez.c`, H4 over the
+  `scsc_h4_0` char device) with the Tab S6 Lite 7.3 rework; ANT not built.
+- Not built: NCHO/WES, GSCAN/vendor nl80211, wifilogger, MMAP, wlbtd, ANT.
 - Gentoo is merged-usr: install modules under `/usr/lib/modules`; extracting a
   `lib/` tree onto `/` replaces the `/lib` symlink and breaks every program.
 

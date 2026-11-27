@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Out-of-tree build of Samsung SCSC (Maxwell mx140) Wi-Fi for the Galaxy A40
 # on mainline Linux. Core/WLAN sources: A40 Samsung kernel (SCSC 5.62).
-ccflags-y += -I$(src)/include -I$(src)/include/scsc -I$(src)/core -I$(src)/wlan \
+ccflags-y += -I$(src)/include -I$(src)/include/scsc -I$(src)/core -I$(src)/wlan -I$(src)/bt \
 	     -include $(src)/a40.h -DCONFIG_SCSC_PRINTK -Wno-error \
 	     -Wno-missing-prototypes -Wno-missing-declarations -Wno-unused-function
-obj-m += scsc_logring.o scsc_platform_mif.o scsc_mx.o scsc_wlan.o
+obj-m += scsc_logring.o scsc_platform_mif.o scsc_mx.o scsc_wlan.o scsc_bt.o
 scsc_logring-y := core/scsc_logring_main.o core/scsc_logring_ring.o core/scsc_logring_debugfs.o
 scsc_platform_mif-y := core/platform_mif_module.o core/platform_mif.o
 scsc_mx-y := core/mxlog_transport.o core/fw_panic_record.o core/panicmon.o \
@@ -20,3 +20,4 @@ scsc_wlan-y := wlan/hip4.o wlan/mbulk.o wlan/dev.o wlan/cfg80211_ops.o \
 	wlan/udi.o wlan/log_clients.o wlan/src_sink.o wlan/fw_test.o wlan/cac.o \
 	wlan/scsc_wifi_fcq.o wlan/ioctl.o wlan/wakelock.o wlan/hip.o wlan/cm_if.o \
 	wlan/a40_stubs.o
+scsc_bt-y := bt/scsc_bt_module.o bt/scsc_shm.o bt/scsc_avdtp_detect.o bt/scsc_bluez.o
