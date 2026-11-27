@@ -6,7 +6,7 @@ touchscreen, Wi-Fi, an on-screen keyboard, and USB networking to a PC.
 
 > [!NOTE]
 > This `mainline` branch also has work in progress on a **mainline Linux 7.4** kernel
-> (touchscreen and KDE work, USB networking and Wi-Fi not yet): see [`mainline/`](mainline/README.md).
+> (touchscreen, KDE and USB networking/SSH work, Wi-Fi not yet): see [`mainline/`](mainline/README.md).
 
 ## What works
 

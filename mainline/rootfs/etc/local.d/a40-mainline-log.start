@@ -19,6 +19,7 @@ cp -a /sys/fs/pstore/. $d/prev/pstore/ 2>/dev/null
 	for e in /sys/class/input/event*; do
 		grep -q Zinitix $e/device/name 2>/dev/null && cat /dev/input/${e##*/} > $d/touch-events.bin &
 	done
+/usr/local/bin/a40-peek 0x135d0000 0x1a > $d/usbcon-full.txt 2>&1
 	# heartbeat: if this keeps counting after a freeze, the kernel was alive
 	n=0
 	while :; do
@@ -29,6 +30,8 @@ cp -a /sys/fs/pstore/. $d/prev/pstore/ 2>/dev/null
 		# DECON: GLOBAL_CONTROL, INT_ENABLE, INT_PENDING, SHADOW_UPDATE, HW_SW_TRIG; GPIO gpg1/gpg2 CON+DAT
 		P=/usr/local/bin/a40-peek
 		echo "$n $(cut -d' ' -f1 /proc/uptime) decon $($P 0x14860000 1 | cut -d' ' -f2) $($P 0x14860040 1 | cut -d' ' -f2) $($P 0x1486004c 1 | cut -d' ' -f2) $($P 0x14860060 1 | cut -d' ' -f2) $($P 0x14860070 1 | cut -d' ' -f2) gpg1 $($P 0x139b0140 2 | cut -d' ' -f2 | tr '\n' ' ')gpg2 $($P 0x139b0160 2 | cut -d' ' -f2 | tr '\n' ' ')" >> $d/display.txt
+		# USB: udc state, DWC3 DCTL/DSTS, USBCON LINKCTRL/CLKRST/UTMI/HSP/HSP_TEST
+		echo "$n $(cut -d' ' -f1 /proc/uptime) udc=$(cat /sys/class/udc/*/state 2>/dev/null) dctl $($P 0x1360c704 1 | cut -d' ' -f2) dsts $($P 0x1360c70c 1 | cut -d' ' -f2) linkctrl $($P 0x135d0004 1 | cut -d' ' -f2) clkrst $($P 0x135d0020 1 | cut -d' ' -f2) utmi $($P 0x135d0050 1 | cut -d' ' -f2) hsp $($P 0x135d0054 1 | cut -d' ' -f2) hsp_test $($P 0x135d005c 1 | cut -d' ' -f2)" >> $d/usb-regs.txt
 		top -b -n1 | head -15 > $d/top.txt 2>&1
 		sync
 		sleep 3

@@ -228,6 +228,15 @@
 };
 
 &usbdrd_phy {
+	/*
+	 * S-Boot leaves PLL_USB off (0 Hz). Run it at 50 MHz from OSCCLK
+	 * (M=400, P=13, S=4, as Samsung's CMUCAL does) and feed it to the
+	 * USB 2.0 PHY clock core, like Samsung's phy_refsel_clockcore.
+	 */
+	assigned-clocks = <&cmu_fsys CLK_MOUT_USB_PLL>,
+			  <&cmu_fsys CLK_FOUT_USB_PLL>;
+	assigned-clock-parents = <&cmu_fsys CLK_FOUT_USB_PLL>, <0>;
+	assigned-clock-rates = <0>, <50000000>;
 	status = "okay";
 };
 

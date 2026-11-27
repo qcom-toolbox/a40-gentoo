@@ -12,10 +12,10 @@ index 7534b773d..2f2506533 100644
  	exynos5433-tm2e.dtb		\
 diff --git a/arch/arm64/boot/dts/exynos/exynos7885-a40.dts b/arch/arm64/boot/dts/exynos/exynos7885-a40.dts
 new file mode 100644
-index 000000000..096a97173
+index 000000000..a2c247555
 --- /dev/null
 +++ b/arch/arm64/boot/dts/exynos/exynos7885-a40.dts
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,302 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Samsung Galaxy A40 (SM-A405F, Exynos 7904) device tree source
@@ -246,6 +246,15 @@ index 000000000..096a97173
 +};
 +
 +&usbdrd_phy {
++	/*
++	 * S-Boot leaves PLL_USB off (0 Hz). Run it at 50 MHz from OSCCLK
++	 * (M=400, P=13, S=4, as Samsung's CMUCAL does) and feed it to the
++	 * USB 2.0 PHY clock core, like Samsung's phy_refsel_clockcore.
++	 */
++	assigned-clocks = <&cmu_fsys CLK_MOUT_USB_PLL>,
++			  <&cmu_fsys CLK_FOUT_USB_PLL>;
++	assigned-clock-parents = <&cmu_fsys CLK_FOUT_USB_PLL>, <0>;
++	assigned-clock-rates = <0>, <50000000>;
 +	status = "okay";
 +};
 +
@@ -310,10 +319,10 @@ index 000000000..096a97173
 +
 +};
 diff --git a/arch/arm64/boot/dts/exynos/exynos7885.dtsi b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
-index 6b994b487..88ce3f6e9 100644
+index 6b994b487..9455a6f19 100644
 --- a/arch/arm64/boot/dts/exynos/exynos7885.dtsi
 +++ b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
-@@ -316,6 +316,39 @@ mmc_0: mmc@13500000 {
+@@ -316,6 +316,41 @@ mmc_0: mmc@13500000 {
  			status = "disabled";
  		};
  
@@ -342,8 +351,10 @@ index 6b994b487..88ce3f6e9 100644
 +			compatible = "samsung,exynos7885-usbdrd-phy";
 +			reg = <0x135d0000 0x100>;
 +			clocks = <&cmu_fsys CLK_FSYS_USB30DRD_ACLK_20PHYCTRL>,
++				 <&cmu_fsys CLK_FSYS_USB30DRD_ACLK_30PHYCTRL_0>,
++				 <&cmu_fsys CLK_FSYS_USB30DRD_ACLK_30PHYCTRL_1>,
 +				 <&cmu_fsys CLK_FSYS_USB20PHY_CLKCORE>;
-+			clock-names = "phy", "ref";
++			clock-names = "phy", "usb30_0", "usb30_1", "ref";
 +			samsung,pmu-syscon = <&pmu_system_controller>;
 +			#phy-cells = <1>;
 +
@@ -354,14 +365,17 @@ index 6b994b487..88ce3f6e9 100644
  			compatible = "samsung,exynos7885-uart",
  				     "samsung,exynos5433-uart";
 diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
-index 5a208a584..90b5d72be 100644
+index 5a208a584..00bff5ce1 100644
 --- a/drivers/phy/samsung/phy-exynos5-usbdrd.c
 +++ b/drivers/phy/samsung/phy-exynos5-usbdrd.c
-@@ -1639,6 +1639,99 @@ static int exynos850_usbdrd_utmi_init(struct exynos5_usbdrd_phy *phy_drd)
+@@ -1639,6 +1639,113 @@ static int exynos850_usbdrd_utmi_init(struct exynos5_usbdrd_phy *phy_drd)
  	return 0;
  }
  
 +/* Exynos7885 USBCON v3.0, as in Samsung's phy-exynos-usb3p1.c */
++#define EXYNOS7885_LINKCTRL_PIPE3_FORCE_RX_ELEC_IDLE	BIT(18)
++#define EXYNOS7885_LINKCTRL_PIPE3_FORCE_PHY_STATUS	BIT(17)
++#define EXYNOS7885_LINKCTRL_PIPE3_FORCE_EN	BIT(16)
 +#define EXYNOS7885_LINKCTRL_DIS_QACT_LINKGATE	BIT(12)
 +#define EXYNOS7885_LINKCTRL_DIS_QACT_ID0	BIT(11)
 +#define EXYNOS7885_LINKCTRL_DIS_QACT_VBUS_VALID	BIT(10)
@@ -444,6 +458,17 @@ index 5a208a584..90b5d72be 100644
 +	       EXYNOS7885_LINKPORT_HUB_PORT_SEL_OCD_U2;
 +	writel(reg, base + EXYNOS850_DRD_LINKPORT);
 +
++	/*
++	 * No USB 3.0 PHY in use: override the link's PIPE3 inputs (PhyStatus
++	 * low, RxElecIdle high), as Samsung's phy_exynos_usb_v3p1_pipe_ovrd().
++	 * Without this the DWC3 stays in "Disconnected" and never pulls D+ up.
++	 */
++	reg = readl(base + EXYNOS850_DRD_LINKCTRL);
++	reg |= EXYNOS7885_LINKCTRL_PIPE3_FORCE_EN |
++	       EXYNOS7885_LINKCTRL_PIPE3_FORCE_RX_ELEC_IDLE;
++	reg &= ~EXYNOS7885_LINKCTRL_PIPE3_FORCE_PHY_STATUS;
++	writel(reg, base + EXYNOS850_DRD_LINKCTRL);
++
 +	writel(EXYNOS7885_HSPPARACON_A40, base + EXYNOS850_DRD_HSPPARACON);
 +
 +	dev_info(phy_drd->dev,
@@ -457,7 +482,61 @@ index 5a208a584..90b5d72be 100644
  static int exynos850_usbdrd_phy_init(struct phy *phy)
  {
  	struct phy_usb_instance *inst = phy_get_drvdata(phy);
-@@ -1969,6 +2062,14 @@ static const struct exynos5_usbdrd_phy_config phy_cfg_exynos7870[] = {
+@@ -1697,6 +1804,38 @@ static int exynos850_usbdrd_phy_exit(struct phy *phy)
+ 	return 0;
+ }
+ 
++/*
++ * Exynos7885: Samsung keeps the PHY controller clocks (20phyctrl and the two
++ * 30phyctrl gates) running for as long as the PHY is in use; with them gated
++ * the link never leaves "Disconnected". Hold them across power_on/power_off.
++ */
++static int exynos7885_usbdrd_phy_power_on(struct phy *phy)
++{
++	struct phy_usb_instance *inst = phy_get_drvdata(phy);
++	struct exynos5_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
++	int ret;
++
++	ret = clk_bulk_prepare_enable(phy_drd->drv_data->n_clks, phy_drd->clks);
++	if (ret)
++		return ret;
++
++	ret = exynos5_usbdrd_phy_power_on(phy);
++	if (ret)
++		clk_bulk_disable_unprepare(phy_drd->drv_data->n_clks, phy_drd->clks);
++	return ret;
++}
++
++static int exynos7885_usbdrd_phy_power_off(struct phy *phy)
++{
++	struct phy_usb_instance *inst = phy_get_drvdata(phy);
++	struct exynos5_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
++	int ret;
++
++	ret = exynos5_usbdrd_phy_power_off(phy);
++	clk_bulk_disable_unprepare(phy_drd->drv_data->n_clks, phy_drd->clks);
++	return ret;
++}
++
+ static const struct phy_ops exynos850_usbdrd_phy_ops = {
+ 	.init		= exynos850_usbdrd_phy_init,
+ 	.exit		= exynos850_usbdrd_phy_exit,
+@@ -1705,6 +1844,14 @@ static const struct phy_ops exynos850_usbdrd_phy_ops = {
+ 	.owner		= THIS_MODULE,
+ };
+ 
++static const struct phy_ops exynos7885_usbdrd_phy_ops = {
++	.init		= exynos850_usbdrd_phy_init,
++	.exit		= exynos850_usbdrd_phy_exit,
++	.power_on	= exynos7885_usbdrd_phy_power_on,
++	.power_off	= exynos7885_usbdrd_phy_power_off,
++	.owner		= THIS_MODULE,
++};
++
+ static int exynos5_usbdrd_gs101_pipe3_init(struct exynos5_usbdrd_phy *phy_drd)
+ {
+ 	void __iomem *regs_pma = phy_drd->reg_pma;
+@@ -1969,6 +2116,14 @@ static const struct exynos5_usbdrd_phy_config phy_cfg_exynos7870[] = {
  	},
  };
  
@@ -472,7 +551,18 @@ index 5a208a584..90b5d72be 100644
  static const struct exynos5_usbdrd_phy_config phy_cfg_exynos850[] = {
  	{
  		.id		= EXYNOS5_DRDPHY_UTMI,
-@@ -2106,6 +2207,22 @@ static const struct exynos5_usbdrd_phy_drvdata exynos850_usbdrd_phy = {
+@@ -2006,6 +2161,10 @@ static const char * const exynos5_clk_names[] = {
+ 	"phy",
+ };
+ 
++static const char * const exynos7885_clk_names[] = {
++	"phy", "usb30_0", "usb30_1",
++};
++
+ static const char * const exynos5_core_clk_names[] = {
+ 	"ref",
+ };
+@@ -2106,6 +2265,22 @@ static const struct exynos5_usbdrd_phy_drvdata exynos850_usbdrd_phy = {
  	.n_regulators		= ARRAY_SIZE(exynos5_regulator_names),
  };
  
@@ -482,10 +572,10 @@ index 5a208a584..90b5d72be 100644
 + */
 +static const struct exynos5_usbdrd_phy_drvdata exynos7885_usbdrd_phy = {
 +	.phy_cfg		= phy_cfg_exynos7885,
-+	.phy_ops		= &exynos850_usbdrd_phy_ops,
++	.phy_ops		= &exynos7885_usbdrd_phy_ops,
 +	.pmu_offset_usbdrd0_phy	= EXYNOS7885_USBDRD_PHY_CONTROL,
-+	.clk_names		= exynos5_clk_names,
-+	.n_clks			= ARRAY_SIZE(exynos5_clk_names),
++	.clk_names		= exynos7885_clk_names,
++	.n_clks			= ARRAY_SIZE(exynos7885_clk_names),
 +	.core_clk_names		= exynos5_core_clk_names,
 +	.n_core_clks		= ARRAY_SIZE(exynos5_core_clk_names),
 +	.regulator_names	= exynos5_regulator_names,
@@ -495,7 +585,7 @@ index 5a208a584..90b5d72be 100644
  static const struct exynos5_usbdrd_phy_tuning exynos990_tunes_utmi_postinit[] = {
  	PHY_TUNING_ENTRY_PHY(EXYNOS850_DRD_HSPPARACON,
  			     (HSPPARACON_TXVREF |
-@@ -2931,6 +3048,9 @@ static const struct of_device_id exynos5_usbdrd_phy_of_match[] = {
+@@ -2931,6 +3106,9 @@ static const struct of_device_id exynos5_usbdrd_phy_of_match[] = {
  	}, {
  		.compatible = "samsung,exynos850-usbdrd-phy",
  		.data = &exynos850_usbdrd_phy
