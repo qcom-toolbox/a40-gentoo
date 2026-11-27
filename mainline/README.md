@@ -19,7 +19,7 @@ Samsung's 4.4.177, on the same rootfs (userdata, `mmcblk0p32`).
 | Buttons | Volume up/down, power (`gpio-keys`) |
 | USB | DWC3 gadget, USB 2.0 high speed (480 Mbit/s), configfs NCM: `usb0` 172.16.42.1, SSH |
 | Wi-Fi | Samsung SCSC mx140 (`scsc_wlbt` 5.62, out-of-tree modules in `scsc/`), 2.4 + 5 GHz, WPA2 via NetworkManager; ~26 Mbit/s down, ~32 Mbit/s up measured |
-| Bluetooth | SCSC `scsc_bt` + BlueZ glue (`hci0`, BT 5.0, Samsung 0x0075), BlueZ 5.87 / Bluedevil; scan works, Wi-Fi unaffected |
+| Bluetooth | SCSC `scsc_bt` + BlueZ glue (`hci0`, BT 5.0, Samsung 0x0075), BlueZ 5.87 / Bluedevil; pairing (SSP), l2ping, OBEX file receive from an Android phone work; Wi-Fi unaffected |
 | Reboot | `reboot`, `reboot recovery` (TWRP), `reboot download` via PMU INFORM3 |
 | Crash logs | ramoops at `0xbd800000`, soft-lockup / hung-task panic |
 
