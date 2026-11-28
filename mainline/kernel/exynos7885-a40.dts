@@ -247,6 +247,14 @@
 	};
 };
 
+/*
+ * Stock i2c_3: Silicon Mitus SMA1301 speaker amp (0x1e), fed by ABOX UAIF3.
+ * Driven from userspace for now (mainline/tools/a40-sma1301.py).
+ */
+&i2c_3 {
+	status = "okay";
+};
+
 &mmc_0 {
 	/* HS200 only for bring-up; HS400 can be enabled once this is stable */
 	mmc-hs200-1_8v;
@@ -292,6 +300,20 @@
 	 * DECON-F window 3 + IDMA G0 page flip (mainline/a40-decon): S-Boot sets
 	 * up DSI, DECON and the S6E8FC0 panel; the driver only flips buffers.
 	 */
+	/*
+	 * Samsung ABOX audio subsystem (sfr, sysreg, CMU_DISPAUD). a40_abox_mem
+	 * (mainline/a40-abox) binds here, prepares memory and the SysMMU page
+	 * table for the stock calliope firmware, and its pinctrl muxes the
+	 * speaker I2S (UAIF3) pins.
+	 */
+	abox@14a50000 {
+		compatible = "samsung,a40-abox";
+		reg = <0x14a50000 0x10000>, <0x14820000 0x10000>, <0x14800000 0x8000>;
+		reg-names = "sfr", "sysreg", "cmu";
+		pinctrl-names = "default";
+		pinctrl-0 = <&aud_spk_bus>;
+	};
+
 	display@14860000 {
 		compatible = "samsung,a40-decon-flip";
 		reg = <0x14860000 0x1000>, <0x148b1000 0x1000>;
@@ -382,6 +404,15 @@
 		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
 		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+};
+
+&pinctrl_dispaud {
+	/* ABOX UAIF3 -> SMA1301 I2S (stock aud_spk_bus) */
+	aud_spk_bus: aud-spk-bus-pins {
+		samsung,pins = "gpb2-0", "gpb2-1", "gpb2-2", "gpb2-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
 	};
 };
 
