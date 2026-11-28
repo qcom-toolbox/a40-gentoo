@@ -1,0 +1,21 @@
+#!/bin/sh
+# Galaxy A40, mainline kernel: battery level and charging.
+#  - Create the S2MU106 fuel gauge (i2c_0 = 13830000.i2c, 0x3b). The kernel
+#    DT has no node for it, so instantiate it by I2C id; udev then loads
+#    a40_s2mu106_fg.ko (mainline/s2mu106-fg/) through its modalias.
+#  - Start a40-chgwdt on the charger bus (i2c_1 = 13840000.i2c, 0x3d): it
+#    feeds the S2MU106 charger watchdog, without which charging stops after
+#    80 s (mainline/tools/a40-chgwdt.c).
+case "$(uname -r)" in 7.*) ;; *) exit 0 ;; esac
+B=/sys/bus/i2c/devices
+for b in $B/i2c-*; do
+	case "$(readlink -f "$b/device")" in
+	*13830000.i2c*) fg=$b ;;
+	*13840000.i2c*) chg=$b ;;
+	esac
+done
+[ -n "$fg" ] && [ ! -e "$B/${fg##*-}-003b" ] && echo s2mu106-fuel-gauge 0x3b > "$fg/new_device"
+if [ -n "$chg" ] && ! pgrep -x a40-chgwdt >/dev/null; then
+	setsid /usr/local/bin/a40-chgwdt "/dev/${chg##*/}" </dev/null >/var/log/a40-chgwdt.log 2>&1 &
+fi
+exit 0

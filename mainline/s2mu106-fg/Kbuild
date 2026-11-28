@@ -1,0 +1,4 @@
+obj-m += a40_s2mu106_fg.o
+# The A40's kernel is built with GCC 8.5 (global __stack_chk_guard); a newer
+# compiler would use the per-task canary, which that kernel does not export.
+ccflags-y += -fno-stack-protector
