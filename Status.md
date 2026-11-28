@@ -19,7 +19,7 @@ installed as a fallback.
 | Feature | Notes | Status |
 |---|---|---|
 | 🥾 Boot | S-Boot → uniLoader → Linux 7.4, initramfs → Gentoo/OpenRC | ✅ |
-| 🧠 CPU | 8 cores (PSCI). No cpufreq driver: the clocks belong to Samsung's ACPM firmware (DVFS domain 3 = A53, 2 = A73, IPC channel 5 served by the FVP plugin). The AP-side IPC layout matches mainline's ACPM driver, but the APM does not act on requests from Linux yet ([`a40-acpm`](mainline/tools/a40-acpm.c)). Cores stay at the S-Boot rate, ~1.0 GHz (A53) / ~1.35 GHz (A73) | ⚠️ |
+| 🧠 CPU | 8 cores (PSCI). [`a40-cpufreq`](mainline/a40-cpufreq/a40_cpufreq.c) (module, autoloaded) asks Samsung's ACPM firmware for each step: it attaches the FVP plugin, then sends `{domain, kHz, set}` on IPC channel 0 (domain 3 = A53 cpu0-5, 2 = A73 cpu6-7; the APM picks the voltage). A53 208 MHz–1.69 GHz, A73 208 MHz–2.184 GHz (stock limits; measured 1.68 / 2.18 GHz with [`a40-cpuspeed`](mainline/tools/a40-cpuspeed.c)). `ondemand` governor ([`a40-cpufreq.start`](mainline/rootfs/etc/local.d/a40-cpufreq.start)); schedutil stays at the top step on this kernel. No CPU thermal zone yet, so nothing throttles under sustained load | ✅ |
 | 🧮 RAM | 3.6 GB. `0xbbc00000`-`0xbd800000` (28 MiB) is secure-world RAM that reads as zero: reserved `no-map` in the DT, otherwise compiles crashed at random ([`a40-memscan`](mainline/tools/a40-memscan.c)) | ✅ |
 | 💾 Storage | eMMC HS200, ext4 root on userdata | ✅ |
 | 🖥️ Display | [`a40-decon`](mainline/a40-decon/a40_decon.c) DRM driver (module, autoloaded): page-flips the DECON window S-Boot set up between DMA buffers from a 64 MiB pool, so KWin renders straight into scanout buffers (no CPU copy). DSI/panel stay as S-Boot left them; blanking switches the backlight off/on. `simpledrm` is the fallback | ✅ |
@@ -49,9 +49,8 @@ installed as a fallback.
 
 ## Next on mainline
 
-* **CPU clocks**: find why the APM ignores IPC from Linux (compare with a 4.4 kernel where cpufreq works), then a
-  cpufreq driver on top of mainline's ACPM DVFS protocol
-* **PMIC (S2MPU08)**: register access, needed for the sensor rail (auto-rotate), likely through ACPM like the CPU clocks
+* **CPU thermal**: read the CPU temperature through ACPM (TMU) and add a thermal zone with cpufreq cooling
+* **PMIC (S2MPU08)**: register access, needed for the sensor rail (auto-rotate), through ACPM channel 2 (the PMIC plugin), now that Linux can talk to ACPM
 * **Display**: the DECON frame-done interrupt for real vblank timestamps, panel power-off; later a full
   DECON/DSI/panel driver
 * **Charging**: higher current limits for wall chargers; a kernel charger driver instead of the userspace watchdog kicker

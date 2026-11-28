@@ -1,0 +1,2 @@
+obj-m += a40_cpufreq.o
+ccflags-y += -fno-stack-protector

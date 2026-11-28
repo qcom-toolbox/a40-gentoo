@@ -1,0 +1,12 @@
+#!/bin/sh
+# A40 mainline: CPU frequency scaling through ACPM (a40_cpufreq.ko).
+# Runs after the 4.4 a40-cpu.start (which sets "performance") and replaces it
+# with ondemand: schedutil stays at the top frequency on this kernel.
+case "$(uname -r)" in 4.4*) exit 0 ;; esac
+[ -d /sys/devices/system/cpu/cpufreq/policy0 ] || modprobe a40_cpufreq 2>/dev/null
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+	echo ondemand > "$p/scaling_governor" 2>/dev/null
+done
+od=/sys/devices/system/cpu/cpufreq/ondemand
+[ -d "$od" ] && { echo 80 > $od/up_threshold; echo 1 > $od/io_is_busy; }
+exit 0
