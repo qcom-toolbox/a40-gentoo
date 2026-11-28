@@ -101,6 +101,18 @@
 			no-map;
 		};
 
+		/*
+		 * Secure-world RAM below ramoops: reads as zero and drops writes
+		 * from Linux (found with tools/a40-memscan.c: every page of
+		 * 0xbbc00000-0xbd800000 bad, nothing else). S-Boot would carve it
+		 * out of the memory node, but uniLoader passes this DT unchanged.
+		 * Without it, heavy jobs (compiles) crash at random.
+		 */
+		tz@bbc00000 {
+			reg = <0x0 0xbbc00000 0x1c00000>;
+			no-map;
+		};
+
 		ramoops@bd800000 {
 			compatible = "ramoops";
 			reg = <0x0 0xbd800000 0x200000>;
@@ -119,6 +131,19 @@
 		gpio = <&gpg2 1 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		regulator-boot-on;
+	};
+
+	/*
+	 * Mali-G71 core clock. CMU_G3D has no mainline driver and its rate is set
+	 * by ACPM firmware; S-Boot leaves it running, so describe it as fixed at
+	 * the stock DVFS start rate (gpu_dvfs_start_clock = 343 MHz). No OPP table,
+	 * so Panfrost runs without devfreq.
+	 */
+	g3d_clk: clock-g3d {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <343000000>;
+		clock-output-names = "g3d";
 	};
 
 	gpio-keys {
@@ -228,6 +253,21 @@
 		interrupt-names = "MBOX", "ALIVE", "WDOG";
 		memory-region = <&wlbt_reserved>;
 		samsung,syscon-phandle = <&pmu_system_controller>;
+	};
+
+	/*
+	 * Mali-G71 MP2 (GPU_ID 0x60a00002, r0p0), from the stock mali@11500000 node.
+	 * pd-g3d (PMU 0x11c840a0) is left on by S-Boot and kept on with
+	 * pd_ignore_unused, so no power-domains yet.
+	 */
+	gpu: gpu@11500000 {
+		compatible = "samsung,exynos7885-mali", "arm,mali-bifrost";
+		reg = <0x11500000 0x5000>;
+		interrupts = <GIC_SPI 159 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 160 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 158 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "job", "mmu", "gpu";
+		clocks = <&g3d_clk>;
 	};
 };
 
