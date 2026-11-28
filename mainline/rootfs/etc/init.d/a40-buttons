@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# Galaxy A40 mainline: power key = screen on/off, volume keys = sound volume (via uinput)
+
+description="A40 hardware buttons (screen toggle, volume keys)"
+command="/usr/local/bin/a40-buttons"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/a40-buttons.log"
+error_log="/var/log/a40-buttons.log"
+
+depend() {
+	after modules udev
+}
+
+start_pre() {
+	# only meaningful on the mainline kernel (backlight driver present)
+	case "$(uname -r)" in 4.4.*) eerror "not used on the 4.4 kernel"; return 1 ;; esac
+	return 0
+}

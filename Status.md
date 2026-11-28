@@ -29,7 +29,7 @@ installed as a fallback.
 | 🔆 Brightness | `/sys/class/backlight/panel` (S6E8FC0 DSI backlight) | ✅ |
 | 👆 Touch | Zinitix ZT7548, mainline `zinitix` driver | ✅ |
 | ⌨️ On-screen keyboard | plasma-keyboard in Plasma Mobile; Onboard only in the desktop sessions | ✅ |
-| 🔘 Buttons | Volume up/down, power (`gpio-keys`) | ✅ |
+| 🔘 Buttons | `gpio-keys`, handled by [`a40-buttons`](mainline/rootfs/usr/local/bin/a40-buttons): power = screen on/off, volume up/down = sound volume (passed to KDE through a `uinput` keyboard; `uinput` is an out-of-tree module like ALSA) | ✅ |
 | 🔋 Battery | S2MU106 fuel gauge, read-only module [`s2mu106-fg`](mainline/s2mu106-fg/a40_s2mu106_fg.c): level, voltage, current in UPower/Plasma | ✅ |
 | 🔌 USB charge | S2MU106 charger at S-Boot limits (450 mA, 4.35 V): ~300 mA from a computer port. [`a40-chgwdt`](mainline/tools/a40-chgwdt.c) feeds its watchdog, which otherwise stops charging after 80 s; starts at boot | ⚠️ |
 | 🔊 Audio | Speaker works as an ALSA card for apps (PipeWire/WirePlumber): [`a40_abox`](mainline/a40-abox) boots Samsung's calliope ABOX firmware on first use and drives RDMA0 -> SIFS1 -> UAIF3 -> SMA1301 amp, with volume (capped at -11.5 dB) and mute. Needs the stock firmware in /lib/firmware/abox/. Earpiece, headset and mics (COD3035X) not started | ⚠️ |

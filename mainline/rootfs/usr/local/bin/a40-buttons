@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Galaxy A40 (mainline) hardware buttons.
+
+Grabs the gpio-keys input device so the keys do not reach KDE/elogind, then:
+  Power        -> screen off / on (DCS display off via the backlight driver);
+                  while off the touchscreen is grabbed too, so pocket taps do nothing
+  Volume up    -> KEY_VOLUMEUP   } passed on through a uinput keyboard, so KDE
+  Volume down  -> KEY_VOLUMEDOWN } changes the sound volume (with its OSD)
+The brightness (now set from the quick settings) is still saved in
+/var/lib/a40-buttons/brightness and restored at start. Needs the uinput module.
+"""
+import fcntl, glob, os, select, struct, sys, time
+
+EVIOCGRAB = 0x40044590
+EV_KEY = 1
+KEY_VOLUMEDOWN, KEY_VOLUMEUP, KEY_POWER = 114, 115, 116
+EVENT = struct.Struct("llHHi")          # struct input_event on arm64
+BL = "/sys/class/backlight/panel"
+STATE = "/var/lib/a40-buttons/brightness"
+STEPS = [5, 12, 25, 45, 70, 100, 135, 175, 215, 255]
+EV_SYN = 0
+UI_SET_EVBIT, UI_SET_KEYBIT = 0x40045564, 0x40045565
+UI_DEV_SETUP, UI_DEV_CREATE = 0x405c5503, 0x5501
+
+
+def make_volume_keyboard():
+    """A uinput keyboard with only the two volume keys, for KDE to see."""
+    for _ in range(10):
+        try:
+            fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+            break
+        except OSError:
+            time.sleep(1)
+    else:
+        print("a40-buttons: /dev/uinput missing, volume keys disabled", file=sys.stderr)
+        return None
+    fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+    for k in (KEY_VOLUMEDOWN, KEY_VOLUMEUP):
+        fcntl.ioctl(fd, UI_SET_KEYBIT, k)
+    # struct uinput_setup: input_id (bustype BUS_VIRTUAL, vendor, product, version), name[80], ff_effects_max
+    fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("HHHH80sI", 0x06, 0, 0, 1, b"a40-volume-keys", 0))
+    fcntl.ioctl(fd, UI_DEV_CREATE)
+    return fd
+
+
+def send_key(fd, code, value):
+    os.write(fd, EVENT.pack(0, 0, EV_KEY, code, value) + EVENT.pack(0, 0, EV_SYN, 0, 0))
+
+
+def find_input(name):
+    for d in glob.glob("/sys/class/input/event*"):
+        try:
+            with open(d + "/device/name") as f:
+                if f.read().strip().lower().startswith(name.lower()):
+                    return "/dev/input/" + os.path.basename(d)
+        except OSError:
+            pass
+    return None
+
+
+def read_int(path, default=0):
+    try:
+        with open(path) as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return default
+
+
+def write(path, value):
+    try:
+        with open(path, "w") as f:
+            f.write(str(value))
+    except OSError as e:
+        print("a40-buttons: write %s: %s" % (path, e), file=sys.stderr)
+
+
+def main():
+    keys = None
+    for _ in range(30):                 # gpio-keys and the backlight probe early, but be patient
+        keys = find_input("gpio-keys")
+        if keys and os.path.isdir(BL):
+            break
+        time.sleep(1)
+    if not keys:
+        sys.exit("a40-buttons: gpio-keys input device not found")
+    kfd = os.open(keys, os.O_RDONLY)
+    fcntl.ioctl(kfd, EVIOCGRAB, 1)
+
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    saved = read_int(STATE, 0)
+    if saved > 0:
+        write(BL + "/brightness", saved)
+
+    vol_fd = make_volume_keyboard()
+    touch_fd = None
+    screen_on = True
+    while True:
+        select.select([kfd], [], [])
+        data = os.read(kfd, EVENT.size * 16)
+        for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
+            _, _, etype, code, value = EVENT.unpack_from(data, off)
+            if etype != EV_KEY:
+                continue
+            if code in (KEY_VOLUMEUP, KEY_VOLUMEDOWN):
+                if vol_fd is not None:              # press, repeat and release
+                    send_key(vol_fd, code, value)
+                continue
+            if value == 0:                          # presses and autorepeat only
+                continue
+            if code == KEY_POWER and value == 1:
+                screen_on = not screen_on
+                write(BL + "/bl_power", 0 if screen_on else 4)
+                if not screen_on:
+                    t = find_input("zinitix") or find_input("sec_touchscreen")
+                    if t:
+                        touch_fd = os.open(t, os.O_RDONLY | os.O_NONBLOCK)
+                        fcntl.ioctl(touch_fd, EVIOCGRAB, 1)
+                elif touch_fd is not None:
+                    os.close(touch_fd)          # closing releases the grab
+                    touch_fd = None
+
+
+if __name__ == "__main__":
+    main()
