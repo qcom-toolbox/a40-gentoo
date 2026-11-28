@@ -90,5 +90,40 @@ int main(void)
 	printf("200 frames in %.1f ms\n", ms);
 	int ok = ctr[0] > 200 && ctr[1] < 50 && ctr[2] < 50 && cor[0] < 50 && cor[1] < 50 && cor[2] > 200;
 	printf("%s\n", ok ? "RESULT: OK" : "RESULT: WRONG PIXELS");
+
+	/*
+	 * Fill rate at the A40 panel size: 60 full-screen quads into a
+	 * 1080x2340 FBO, timed with glFinish. A Mali-G71 MP2 writes about one
+	 * pixel per clock per core, so Mpix/s / 2 roughly gives the core clock
+	 * in MHz (a lower bound: blending, cache and memory limits cut it).
+	 */
+	GLuint tex2, fbo2;
+	glGenTextures(1, &tex2); glBindTexture(GL_TEXTURE_2D, tex2);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1080, 2340, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	glGenFramebuffers(1, &fbo2); glBindFramebuffer(GL_FRAMEBUFFER, fbo2);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex2, 0);
+	static const GLfloat q[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, q);
+	glViewport(0, 0, 1080, 2340);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); glFinish();	/* warm up */
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	for (int i = 0; i < 60; i++) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	glFinish();
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+	double mpix = 60.0 * 1080 * 2340 / (ms * 1e3);
+	printf("fill: 60 x 1080x2340 in %.1f ms = %.0f Mpix/s (~%.0f MHz if 1 px/clk/core)\n", ms, mpix, mpix / 2);
+
+	/* full-screen readback: what a compositor pays per frame to copy a GPU frame to a dumb buffer */
+	static unsigned char big[1080 * 2340 * 4];
+	glReadPixels(0, 0, 1080, 2340, GL_RGBA, GL_UNSIGNED_BYTE, big);	/* warm up */
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	for (int i = 0; i < 10; i++) {
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		glReadPixels(0, 0, 1080, 2340, GL_RGBA, GL_UNSIGNED_BYTE, big);
+	}
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+	printf("draw+readback 1080x2340: %.1f ms per frame (max %.0f fps)\n", ms / 10, 10000.0 / ms);
 	return ok ? 0 : 2;
 }
