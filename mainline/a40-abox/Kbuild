@@ -1,2 +1,2 @@
-obj-m += a40_abox_mem.o
+obj-m += a40_abox.o
 ccflags-y += -fno-stack-protector

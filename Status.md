@@ -32,7 +32,7 @@ installed as a fallback.
 | 🔘 Buttons | Volume up/down, power (`gpio-keys`) | ✅ |
 | 🔋 Battery | S2MU106 fuel gauge, read-only module [`s2mu106-fg`](mainline/s2mu106-fg/a40_s2mu106_fg.c): level, voltage, current in UPower/Plasma | ✅ |
 | 🔌 USB charge | S2MU106 charger at S-Boot limits (450 mA, 4.35 V): ~300 mA from a computer port. [`a40-chgwdt`](mainline/tools/a40-chgwdt.c) feeds its watchdog, which otherwise stops charging after 80 s; starts at boot | ⚠️ |
-| 🔊 Audio | Speaker plays (test tone, 2026-11-28): ALSA/ASoC built as modules; [`a40_abox_mem`](mainline/a40-abox/a40_abox_mem.c) maps memory and the ABOX SysMMU, [`a40-abox-boot.py`](mainline/tools/a40-abox-boot.py) boots Samsung's calliope firmware (from the stock vendor.img), [`a40-abox-play.py`](mainline/tools/a40-abox-play.py) plays RDMA0 -> SIFS1 -> UAIF3 -> SMA1301 amp ([`a40-sma1301.py`](mainline/tools/a40-sma1301.py)). Scripts only: no sound card for apps yet; earpiece, headset and mics (COD3035X) not started | ⚠️ |
+| 🔊 Audio | Speaker works as an ALSA card for apps (PipeWire/WirePlumber): [`a40_abox`](mainline/a40-abox) boots Samsung's calliope ABOX firmware on first use and drives RDMA0 -> SIFS1 -> UAIF3 -> SMA1301 amp, with volume (capped at -11.5 dB) and mute. Needs the stock firmware in /lib/firmware/abox/. Earpiece, headset and mics (COD3035X) not started | ⚠️ |
 | 🎙️ Microphone | | ❌ |
 | 🛜 WiFi | SCSC mx140 out-of-tree modules, 2.4 + 5 GHz, WPA2 | ✅ |
 | 🦷 Bluetooth | SCSC `scsc_bt` + BlueZ; pairing and OBEX file receive | ✅ |
@@ -54,7 +54,7 @@ installed as a fallback.
 * **Display**: the DECON frame-done interrupt for real vblank timestamps, panel power-off; later a full
   DECON/DSI/panel driver
 * **Charging**: higher current limits for wall chargers; a kernel charger driver instead of the userspace watchdog kicker
-* **Audio**: an ALSA sound card on top of the ABOX firmware (RDMA PCM + SMA1301 codec), then the COD3035X codec; haptics, sensors, power off
+* **Audio**: the COD3035X codec (earpiece, headset, microphones); haptics, sensors, power off
 
 # Samsung 4.4 kernel
 
