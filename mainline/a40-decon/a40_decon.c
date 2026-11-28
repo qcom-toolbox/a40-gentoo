@@ -16,11 +16,13 @@
  * render straight into them through PRIME instead of the CPU copying every
  * frame into the simpledrm framebuffer.
  *
- * Not handled: DSI/panel power, brightness (separate backlight driver),
- * blanking, other windows, the DECON frame-done interrupt.
+ * Blanking (DPMS) switches the backlight off and on through the separate
+ * S6E8FC0 backlight driver. Not handled: DSI/panel power, other windows,
+ * the DECON frame-done interrupt.
  */
 
 #include <linux/aperture.h>
+#include <linux/backlight.h>
 #include <linux/dma-mapping.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
@@ -73,6 +75,8 @@ struct a40_decon {
 	struct drm_crtc crtc;
 	struct drm_encoder encoder;
 	struct drm_connector connector;
+	struct backlight_device *bl;
+	int saved_brightness;
 };
 
 #define to_a40(d) container_of(d, struct a40_decon, drm)
@@ -188,9 +192,40 @@ static void a40_crtc_atomic_flush(struct drm_crtc *crtc, struct drm_atomic_commi
 	}
 }
 
-/* DSI, DECON and the panel stay as S-Boot set them up */
-static void a40_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_atomic_commit *commit) { }
-static void a40_crtc_atomic_disable(struct drm_crtc *crtc, struct drm_atomic_commit *commit) { }
+/*
+ * DSI, DECON and the panel stay as S-Boot set them up. "Off" (DPMS, before
+ * suspend) only switches the backlight off through the S6E8FC0 backlight
+ * device ("panel"), and "on" restores the brightness it had; the DECON keeps
+ * scanning out the last frame meanwhile.
+ */
+static struct backlight_device *a40_backlight(struct a40_decon *a40)
+{
+	if (!a40->bl)
+		a40->bl = backlight_device_get_by_name("panel");
+	return a40->bl;
+}
+
+static void a40_crtc_atomic_enable(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
+{
+	struct a40_decon *a40 = to_a40(crtc->dev);
+	struct backlight_device *bl = a40_backlight(a40);
+
+	if (bl && a40->saved_brightness > 0) {
+		backlight_device_set_brightness(bl, a40->saved_brightness);
+		a40->saved_brightness = 0;
+	}
+}
+
+static void a40_crtc_atomic_disable(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
+{
+	struct a40_decon *a40 = to_a40(crtc->dev);
+	struct backlight_device *bl = a40_backlight(a40);
+
+	if (bl && bl->props.brightness > 0) {
+		a40->saved_brightness = bl->props.brightness;
+		backlight_device_set_brightness(bl, 0);
+	}
+}
 
 static const struct drm_crtc_helper_funcs a40_crtc_helper_funcs = {
 	.mode_valid = a40_crtc_mode_valid,
@@ -361,6 +396,8 @@ static void a40_decon_remove(struct platform_device *pdev)
 
 	drm_dev_unplug(drm);
 	drm_atomic_helper_shutdown(drm);
+	if (a40->bl)
+		put_device(&a40->bl->dev);
 	/* leave the panel on the S-Boot framebuffer (its content is stale) */
 	writel(A40_H << 16 | A40_W, a40->dma + IDMA_SRC_SIZE);
 	writel(A40_FB_BASE, a40->dma + IDMA_IN_BASE_ADDR_Y);

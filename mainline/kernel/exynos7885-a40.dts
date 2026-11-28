@@ -228,6 +228,25 @@
 	status = "okay";
 };
 
+/*
+ * Stock i2c_6: LSM6DSL accelerometer/gyroscope (0x6b) and YAS539 magnetometer
+ * (0x2e). Their supply is a PMIC (S2MPU08) LDO that mainline cannot switch on
+ * yet (the PMIC is reached through ACPM): SCL/SDA read 0 V and st_lsm6dsx
+ * fails with "timeout waiting for bus idle" until that rail is on.
+ */
+&i2c_6 {
+	status = "okay";
+
+	accelerometer@6b {
+		compatible = "st,lsm6dsl";
+		reg = <0x6b>;
+		interrupt-parent = <&gpa0>;
+		interrupts = <3 IRQ_TYPE_LEVEL_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&acc_irq>;
+	};
+};
+
 &mmc_0 {
 	/* HS200 only for bring-up; HS400 can be enabled once this is stable */
 	mmc-hs200-1_8v;
@@ -332,6 +351,14 @@
 	key_voldown: key-voldown-pins {
 		samsung,pins = "gpa1-6";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	/* LSM6DSL INT1 (stock acc_int) */
+	acc_irq: acc-irq-pins {
+		samsung,pins = "gpa0-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
 		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
 	};

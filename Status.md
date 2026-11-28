@@ -22,7 +22,7 @@ installed as a fallback.
 | 🧠 CPU | 8 cores (PSCI). No cpufreq driver: the clocks belong to Samsung's ACPM firmware (DVFS domain 3 = A53, 2 = A73, IPC channel 5 served by the FVP plugin). The AP-side IPC layout matches mainline's ACPM driver, but the APM does not act on requests from Linux yet ([`a40-acpm`](mainline/tools/a40-acpm.c)). Cores stay at the S-Boot rate, ~1.0 GHz (A53) / ~1.35 GHz (A73) | ⚠️ |
 | 🧮 RAM | 3.6 GB. `0xbbc00000`-`0xbd800000` (28 MiB) is secure-world RAM that reads as zero: reserved `no-map` in the DT, otherwise compiles crashed at random ([`a40-memscan`](mainline/tools/a40-memscan.c)) | ✅ |
 | 💾 Storage | eMMC HS200, ext4 root on userdata | ✅ |
-| 🖥️ Display | [`a40-decon`](mainline/a40-decon/a40_decon.c) DRM driver (module, autoloaded): page-flips the DECON window S-Boot set up between DMA buffers from a 64 MiB pool, so KWin renders straight into scanout buffers (no CPU copy). DSI/panel stay as S-Boot left them; no blanking yet. `simpledrm` is the fallback | ✅ |
+| 🖥️ Display | [`a40-decon`](mainline/a40-decon/a40_decon.c) DRM driver (module, autoloaded): page-flips the DECON window S-Boot set up between DMA buffers from a 64 MiB pool, so KWin renders straight into scanout buffers (no CPU copy). DSI/panel stay as S-Boot left them; blanking switches the backlight off/on. `simpledrm` is the fallback | ✅ |
 | 🎮 GPU | Mali-G71 MC2 (r0p0) with Panfrost; Mesa 26.2.7 OpenGL ES 3.1, ~1270 Mpix/s fill ([`a40-gltest`](mainline/tools/a40-gltest.c)). Vulkan (PanVK) installed, untested | ✅ |
 | 🪟 Wayland | KWin composites with OpenGL on Panfrost through Mesa's render-only (kmsro) path: `a40-decon` registers as DRM driver `exynos`, so no Mesa override is needed (only on `simpledrm`) | ✅ |
 | 📱 Plasma Mobile | 6.7.6 from the local [`a40` overlay](mainline/overlay/README.md), with plasma-keyboard and mobile apps (KClock, KWeather, Elisa, Okular, ...) | ✅ |
@@ -38,12 +38,12 @@ installed as a fallback.
 | 🦷 Bluetooth | SCSC `scsc_bt` + BlueZ; pairing and OBEX file receive | ✅ |
 | 📶 Cellular / Calls / SMS | No modem stack | ❌ |
 | 🛰️ GPS | | ❌ |
-| 🧭 Sensors | | ❌ |
+| 🧭 Sensors | LSM6DSL accelerometer (i2c_6, 0x6b) is in the DT and `st_lsm6dsx` is built in, but the sensor rail is off: SCL/SDA read 0 V. Its LDO is on the S2MPU08 PMIC, which is reached through ACPM. [`iio-sensor-proxy`](mainline/overlay/sys-apps/iio-sensor-proxy) is packaged for auto-rotate | ❌ |
 | 🫆 Fingerprint | | ❌ |
 | 💳 NFC | | ❌ |
 | 📷 Camera | | ❌ |
 | 📳 Vibration | S2MU106 haptic, no driver yet | ❌ |
-| 😴 Sleep / wake | Idle suspend and resume work (wake by touch or power key); USB and Wi-Fi are down while asleep | ⚠️ |
+| 😴 Sleep / wake | Screen off/on (idle, power key) switches the backlight; idle suspend and resume work (wake by touch or power key); USB and Wi-Fi are down while asleep. Idle screen-off is disabled in `powerdevilrc` | ⚠️ |
 | 🔁 Restart / Shut Down | `reboot` (also to recovery/download) works; power off hangs (no PMIC power-off driver) | ⚠️ |
 | 🪵 USB | DWC3 gadget, NCM `usb0` 172.16.42.1 + SSH (keys only) | ✅ |
 
@@ -51,7 +51,8 @@ installed as a fallback.
 
 * **CPU clocks**: find why the APM ignores IPC from Linux (compare with a 4.4 kernel where cpufreq works), then a
   cpufreq driver on top of mainline's ACPM DVFS protocol
-* **Display**: screen blanking (DPMS), the DECON frame-done interrupt for real vblank timestamps; later a full
+* **PMIC (S2MPU08)**: register access, needed for the sensor rail (auto-rotate), likely through ACPM like the CPU clocks
+* **Display**: the DECON frame-done interrupt for real vblank timestamps, panel power-off; later a full
   DECON/DSI/panel driver
 * **Charging**: higher current limits for wall chargers; a kernel charger driver instead of the userspace watchdog kicker
 * **Audio**, haptics, sensors, power off
@@ -81,7 +82,7 @@ Tested on 2026-11-23.
 | 📞 Calls | No modem stack | ❌ |
 | ✉️ SMS | No modem stack | ❌ |
 | 🛰️ GPS | | ❌ |
-| 🧭 Sensors | | ❌ |
+| 🧭 Sensors | LSM6DSL accelerometer (i2c_6, 0x6b) is in the DT and `st_lsm6dsx` is built in, but the sensor rail is off: SCL/SDA read 0 V. Its LDO is on the S2MPU08 PMIC, which is reached through ACPM. [`iio-sensor-proxy`](mainline/overlay/sys-apps/iio-sensor-proxy) is packaged for auto-rotate | ❌ |
 | 🫆 Fingerprint | | ❌ |
 | 💳 NFC | | ❌ |
 | 📷 Camera | | ❌ |

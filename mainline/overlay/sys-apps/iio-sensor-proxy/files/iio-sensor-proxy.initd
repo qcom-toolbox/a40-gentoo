@@ -1,0 +1,12 @@
+#!/sbin/openrc-run
+# iio-sensor-proxy on OpenRC (upstream only ships a systemd unit)
+
+description="IIO sensors to D-Bus proxy"
+command="/usr/libexec/iio-sensor-proxy"
+command_background="yes"
+pidfile="/run/${RC_SVCNAME}.pid"
+
+depend() {
+	need dbus udev
+	after udev-trigger
+}
