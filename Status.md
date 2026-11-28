@@ -1,14 +1,63 @@
 # Main Status
 
-- Device: Samsung Galaxy A40 (SM-A405F, Exynos 7904), running Gentoo Linux arm64 natively (no Android) on Samsung's
-  downstream 4.4.177 kernel
+- Device: Samsung Galaxy A40 (SM-A405F, Exynos 7904), running Gentoo Linux arm64 natively (no Android)
+- Two kernels: **mainline Linux 7.4** ([`mainline/`](mainline/README.md), status below) and Samsung's downstream
+  4.4.177 ([further down](#samsung-44-kernel))
 
 > [!IMPORTANT]
-> **This is an unofficial port.** The status below is from testing on 2026-11-23 and changes often; how each fix
-> works is in the [README](README.md), the kernel patches under [`kernel/patches/`](kernel/patches) and the phone
-> config under [`rootfs/`](rootfs). Profile `default/linux/arm64/23.0/desktop/plasma`, OpenRC, merged-usr.
+> **This is an unofficial port.** The status below changes often; how each fix works is in the [README](README.md),
+> [`mainline/README.md`](mainline/README.md), the kernel patches and the phone config under `rootfs/`.
+> Profile `default/linux/arm64/23.0/desktop/plasma`, OpenRC, merged-usr.
 
 ✅ works · ⚠️ partly works · ❌ does not work yet
+
+# Mainline Linux 7.4
+
+Tested on 2026-11-28. Plasma Mobile 6.7.6 on Wayland is the default session; Plasma Desktop (Wayland and X11) stays
+installed as a fallback.
+
+| Feature | Notes | Status |
+|---|---|---|
+| 🥾 Boot | S-Boot → uniLoader → Linux 7.4, initramfs → Gentoo/OpenRC | ✅ |
+| 🧠 CPU | 8 cores (PSCI). No cpufreq driver (Samsung's ACPM firmware sets the clocks): cores stay at the S-Boot rate, measured ~1.0 GHz on the A53s and ~1.35 GHz on the A73s (max 1.6 / 1.8 GHz) | ⚠️ |
+| 🧮 RAM | 3.6 GB. `0xbbc00000`-`0xbd800000` (28 MiB) is secure-world RAM that reads as zero: reserved `no-map` in the DT, otherwise compiles crashed at random ([`a40-memscan`](mainline/tools/a40-memscan.c)) | ✅ |
+| 💾 Storage | eMMC HS200, ext4 root on userdata | ✅ |
+| 🖥️ Display | `simpledrm` on the S-Boot framebuffer; no DECON/DSI driver yet, so every frame is copied by the CPU: ~21-24 fps in animations with stalls up to ~1.5 s ([`a40-fbfps`](mainline/tools/a40-fbfps.c)) | ⚠️ |
+| 🎮 GPU | Mali-G71 MC2 (r0p0) with Panfrost; Mesa 26.2.7 OpenGL ES 3.1, ~1270 Mpix/s fill ([`a40-gltest`](mainline/tools/a40-gltest.c)). Vulkan (PanVK) installed, untested | ✅ |
+| 🪟 Wayland | KWin composites with OpenGL on Panfrost (render-only through `MESA_LOADER_DRIVER_OVERRIDE=exynos`); about 30× the frame rate of KWin's QPainter backend | ✅ |
+| 📱 Plasma Mobile | 6.7.6 from the local [`a40` overlay](mainline/overlay/README.md), with plasma-keyboard and mobile apps (KClock, KWeather, Elisa, Okular, ...) | ✅ |
+| 🔆 Brightness | `/sys/class/backlight/panel` (S6E8FC0 DSI backlight) | ✅ |
+| 👆 Touch | Zinitix ZT7548, mainline `zinitix` driver | ✅ |
+| ⌨️ On-screen keyboard | plasma-keyboard in Plasma Mobile; Onboard only in the desktop sessions | ✅ |
+| 🔘 Buttons | Volume up/down, power (`gpio-keys`) | ✅ |
+| 🔋 Battery | S2MU106 fuel gauge, read-only module [`s2mu106-fg`](mainline/s2mu106-fg/a40_s2mu106_fg.c): level, voltage, current in UPower/Plasma | ✅ |
+| 🔌 USB charge | S2MU106 charger at S-Boot limits (450 mA, 4.35 V): ~300 mA from a computer port. [`a40-chgwdt`](mainline/tools/a40-chgwdt.c) feeds its watchdog, which otherwise stops charging after 80 s. Not yet tested across a reboot | ⚠️ |
+| 🔊 Audio | | ❌ |
+| 🎙️ Microphone | | ❌ |
+| 🛜 WiFi | SCSC mx140 out-of-tree modules, 2.4 + 5 GHz, WPA2 | ✅ |
+| 🦷 Bluetooth | SCSC `scsc_bt` + BlueZ; pairing and OBEX file receive | ✅ |
+| 📶 Cellular / Calls / SMS | No modem stack | ❌ |
+| 🛰️ GPS | | ❌ |
+| 🧭 Sensors | | ❌ |
+| 🫆 Fingerprint | | ❌ |
+| 💳 NFC | | ❌ |
+| 📷 Camera | | ❌ |
+| 📳 Vibration | S2MU106 haptic, no driver yet | ❌ |
+| 😴 Sleep / wake | Idle suspend and resume work (wake by touch or power key); USB and Wi-Fi are down while asleep | ⚠️ |
+| 🔁 Restart / Shut Down | `reboot` (also to recovery/download) works; power off hangs (no PMIC power-off driver) | ⚠️ |
+| 🪵 USB | DWC3 gadget, NCM `usb0` 172.16.42.1 + SSH (keys only) | ✅ |
+
+## Next on mainline
+
+* **Display**: a minimal DECON driver that flips the S-Boot-configured window (DECON at `0x14860000`, S6E8FC0 panel
+  1080x2340 @ 60 Hz in DSI video mode) between buffers Panfrost renders into, instead of the CPU copy
+* **CPU clocks**: DVFS through Samsung's ACPM firmware
+* **Charging**: higher current limits for wall chargers; a kernel charger driver instead of the userspace watchdog kicker
+* **Audio**, haptics, sensors, power off
+
+# Samsung 4.4 kernel
+
+Tested on 2026-11-23.
 
 | Feature | Notes | Status |
 |---|---|---|
