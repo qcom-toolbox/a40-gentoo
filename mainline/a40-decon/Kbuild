@@ -1,0 +1,4 @@
+obj-m += a40_decon.o
+# The A40's kernel is built with GCC 8.5 (global __stack_chk_guard); see
+# ../s2mu106-fg/Kbuild.
+ccflags-y += -fno-stack-protector

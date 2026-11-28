@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Onboard
+Exec=sh -c '[ -n "$PLASMA_PLATFORM" ] || exec onboard --startup-delay=3'
+Icon=onboard
+X-KDE-autostart-phase=2

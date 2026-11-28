@@ -113,6 +113,15 @@
 			no-map;
 		};
 
+		/* DMA-contiguous scanout buffers for mainline/a40-decon (IDMA address is 32-bit) */
+		decon_pool: decon-pool {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x4000000>;
+			alignment = <0x0 0x100000>;	/* root #address-cells */
+			alloc-ranges = <0x0 0x80000000 0x80000000>;
+		};
+
 		ramoops@bd800000 {
 			compatible = "ramoops";
 			reg = <0x0 0xbd800000 0x200000>;
@@ -260,6 +269,16 @@
 	 * pd-g3d (PMU 0x11c840a0) is left on by S-Boot and kept on with
 	 * pd_ignore_unused, so no power-domains yet.
 	 */
+	/*
+	 * DECON-F window 3 + IDMA G0 page flip (mainline/a40-decon): S-Boot sets
+	 * up DSI, DECON and the S6E8FC0 panel; the driver only flips buffers.
+	 */
+	display@14860000 {
+		compatible = "samsung,a40-decon-flip";
+		reg = <0x14860000 0x1000>, <0x148b1000 0x1000>;
+		memory-region = <&decon_pool>;
+	};
+
 	gpu: gpu@11500000 {
 		compatible = "samsung,exynos7885-mali", "arm,mali-bifrost";
 		reg = <0x11500000 0x5000>;
