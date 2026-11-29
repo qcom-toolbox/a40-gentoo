@@ -1,0 +1,67 @@
+diff --git a/board/Kconfig b/board/Kconfig
+index bb4242b..b400163 100644
+--- a/board/Kconfig
++++ b/board/Kconfig
+@@ -226,6 +226,14 @@ menu "Device Support"
+ 		help
+ 		  Say Y if you want to include support for Samsung Galaxy A30
+ 
++	config A40_GENTOO_SPLASH
++		bool "Galaxy A40 Gentoo boot splash"
++		default n
++		depends on SAMSUNG_A30
++		help
++		  Draw a full-screen "Powered by gentoo" splash (board/samsung/a40-splash.h)
++		  right before the kernel starts, instead of uniLoader's text log.
++
+ 	config SAMSUNG_A33X
+ 		bool "Support for Samsung Galaxy A33 5G"
+ 		default n
+diff --git a/board/samsung/board-a30.c b/board/samsung/board-a30.c
+index e146de3..99d3570 100644
+--- a/board/samsung/board-a30.c
++++ b/board/samsung/board-a30.c
+@@ -27,6 +27,33 @@ static struct video_info a30_fb = {
+ 	.address = (void *)0xec000000
+ };
+ 
++#ifdef CONFIG_A40_GENTOO_SPLASH
++#include "a40-splash.h"
++
++/*
++ * Galaxy A40 (Gentoo port): replace uniLoader's text log with a full-screen
++ * "Powered by gentoo" splash right before the kernel starts. The image is run-
++ * length encoded, one u32 per run: (count << 24) | 0xRRGGBB.
++ */
++static int a30_late_init(void)
++{
++	volatile unsigned int *fb = a30_fb.address;
++	unsigned long px = 0, end = (unsigned long)a30_fb.width * a30_fb.height;
++	int i;
++
++	for (i = 0; i < A40_SPLASH_RUNS && px < end; i++) {
++		unsigned int n = a40_splash[i] >> 24;
++		unsigned int c = 0xff000000 | (a40_splash[i] & 0xffffff);
++
++		while (n-- && px < end)
++			fb[px++] = c;
++	}
++	/* keep the splash: later console lines fall outside a 0-high framebuffer */
++	a30_fb.height = 0;
++	return 0;
++}
++#endif
++
+ static const struct device a30_devices[] = {
+ 	{ "simplefb", &a30_fb, "fb" },
+ };
+@@ -35,6 +62,9 @@ struct board_data board_ops = {
+ 	.name = "samsung-a30",
+ 	.ops = {
+ 		.early_init = a30_init,
++#ifdef CONFIG_A40_GENTOO_SPLASH
++		.late_init = a30_late_init,
++#endif
+ 	},
+ 	.devices = a30_devices,
+ 	.num_devices = ARRAY_SIZE(a30_devices),

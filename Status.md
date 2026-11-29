@@ -18,7 +18,7 @@ installed as a fallback.
 
 | Feature | Notes | Status |
 |---|---|---|
-| 🥾 Boot | S-Boot → uniLoader → Linux 7.4, initramfs → Gentoo/OpenRC | ✅ |
+| 🥾 Boot | S-Boot → uniLoader → Linux 7.4, initramfs → Gentoo/OpenRC. uniLoader shows a "Powered by gentoo" splash ([`mainline/splash`](mainline/splash)) after Samsung's logo, which is built into the signed bootloader | ✅ |
 | 🧠 CPU | 8 cores (PSCI). [`a40-cpufreq`](mainline/a40-cpufreq/a40_cpufreq.c) (module, autoloaded) asks Samsung's ACPM firmware for each step: it attaches the FVP plugin, then sends `{domain, kHz, set}` on IPC channel 0 (domain 3 = A53 cpu0-5, 2 = A73 cpu6-7; the APM picks the voltage). A53 208 MHz–1.69 GHz, A73 208 MHz–2.184 GHz (stock limits; measured 1.68 / 2.18 GHz with [`a40-cpuspeed`](mainline/tools/a40-cpuspeed.c)). `ondemand` governor ([`a40-cpufreq.start`](mainline/rootfs/etc/local.d/a40-cpufreq.start)); schedutil stays at the top step on this kernel. No CPU thermal zone yet, so nothing throttles under sustained load | ✅ |
 | 🧮 RAM | 3.6 GB. `0xbbc00000`-`0xbd800000` (28 MiB) is secure-world RAM that reads as zero: reserved `no-map` in the DT, otherwise compiles crashed at random ([`a40-memscan`](mainline/tools/a40-memscan.c)) | ✅ |
 | 💾 Storage | eMMC HS200, ext4 root on userdata | ✅ |
