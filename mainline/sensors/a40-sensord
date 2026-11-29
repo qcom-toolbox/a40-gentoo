@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""a40-sensord: Galaxy A40 sensor readings as JSON on http://127.0.0.1:8643/sensors
+
+Sources (sensor power: gpg3-1, a fixed regulator in the A40 device tree):
+  accelerometer, gyroscope  LSM6DSL, kernel st_lsm6dsx (IIO)          stock i2c_6 0x6b
+  proximity                 STK3031, kernel stk3310 (IIO), added here   stock i2c_5 0x47
+  light (colour)            AMS TCS3701, no mainline driver: read here  stock i2c_5 0x39
+  magnetometer              Yamaha YAS539, no mainline driver: here     stock i2c_6 0x2e
+
+The TCS3701 and YAS539 sequences follow Samsung's GPL drivers (ams_dax.c,
+yas_mag_drv-yas539.c). Those two chips are switched off again when nobody has
+asked for data for IDLE_S seconds.
+"""
+import fcntl, glob, http.server, json, math, os, socketserver, struct, subprocess, threading, time
+
+PORT = 8643
+IDLE_S = 5.0
+LIGHT_BUS, MAG_BUS = "13880000", "13890000"     # stock i2c_5 and i2c_6
+I2C_SLAVE_FORCE = 0x0706
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def i2c_bus(ctrl):
+    for p in glob.glob("/sys/bus/i2c/devices/i2c-*"):
+        if ctrl in os.path.realpath(p + "/.."):
+            return int(p.rsplit("-", 1)[1])
+    raise OSError("no I2C bus for %s" % ctrl)
+
+
+class Chip:
+    def __init__(self, ctrl, addr):
+        self.fd = os.open("/dev/i2c-%d" % i2c_bus(ctrl), os.O_RDWR)
+        fcntl.ioctl(self.fd, I2C_SLAVE_FORCE, addr)
+
+    def rd(self, reg, n=1):
+        os.write(self.fd, bytes([reg]))
+        return os.read(self.fd, n)
+
+    def wr(self, reg, *vals):
+        os.write(self.fd, bytes([reg, *vals]))
+
+
+class TCS3701:
+    """AMS TCS3701 colour/ambient light sensor (behind the display)."""
+    def __init__(self):
+        self.c = Chip(LIGHT_BUS, 0x39)
+        self.on = False
+
+    def start(self):
+        c = self.c
+        c.wr(0x80, 0x00)                    # ENABLE: off while configuring
+        c.wr(0x81, 0x3f)                    # ATIME: 64 steps
+        c.wr(0xca, 0xe7, 0x03)              # ASTEP: 999 -> 2.78 ms per step (~178 ms)
+        c.wr(0xaa, 0x09)                    # CFG1: AGAIN reset default
+        c.wr(0x80, 0x03)                    # PON | AEN
+        self.on = True
+
+    def stop(self):
+        if self.on:
+            self.c.wr(0x80, 0x00)
+            self.on = False
+
+    def read(self):
+        if not self.on:
+            self.start()
+            time.sleep(0.2)
+        ch = struct.unpack("<6H", self.c.rd(0x95, 12))
+        return {"channels": ch, "level": max(ch)}
+
+
+class YAS539:
+    """Yamaha YAS539 magnetometer, single measurements (Samsung yas_mag_drv-yas539.c)."""
+    def __init__(self):
+        self.c = Chip(MAG_BUS, 0x2e)
+        self.ready = False
+
+    def start(self):
+        c = self.c
+        if c.rd(0x80)[0] != 0x08:
+            raise OSError("YAS539 not found")
+        c.wr(0x90, 0x80)                    # SRSTR soft reset
+        time.sleep(0.001)
+        c.wr(0x91, 0x03); c.wr(0x92, 0xe0)  # ADCCALR
+        c.wr(0x9f, 0xff)                    # TRMR
+        c.wr(0x85, 0x8a)                    # RCAUTOR
+        c.wr(0xaa, 0x03)                    # RCCURR
+        c.wr(0x87, 0x2d)                    # AVRR: 64 samples
+        c.wr(0xa0, 0x01); c.wr(0x82, 0x0a)  # reset coil pulse (rcoil(1, 0))
+        time.sleep(0.001)
+        self.ready = True
+
+    def read(self):
+        if not self.ready:
+            self.start()
+        c = self.c
+        c.wr(0x81, 0x81)                    # CMDR: single measurement
+        time.sleep(0.0015)
+        d = c.rd(0xb0, 8)
+        t = d[0] << 8 | d[1]
+        if d[2] >> 7:
+            raise OSError("YAS539 busy")
+        raw = [((d[2] & 0x7f) << 8) | d[3], ((d[4] & 0x7f) << 8) | d[5], ((d[6] & 0x7f) << 8) | d[7]]
+        xy = []
+        for v in raw:                       # sensitivity_correction()
+            h = (v - 16384) * 100000 // (100000 - 11 * (t - 8170))
+            xy.append(max(-16384, min(16383, h)) + 16384)
+        x = (xy[0] - 16384) * 150           # xy1y2_to_xyz(), nT
+        y = (xy[1] - xy[2]) * 866 // 10
+        z = (-xy[1] - xy[2] + 32768) * 150
+        return {"x": x / 1000.0, "y": y / 1000.0, "z": z / 1000.0}   # uT
+
+    def stop(self):
+        self.ready = False                  # single-shot mode: idle between reads
+
+
+def iio_dev(name):
+    for p in glob.glob("/sys/bus/iio/devices/iio:device*"):
+        try:
+            if open(p + "/name").read().strip() == name:
+                return p
+        except OSError:
+            pass
+    return None
+
+
+def rd(path):
+    with open(path) as f:
+        return f.read().strip()
+
+
+def vec(dev, kind):
+    if not dev:
+        return None
+    s = float(rd("%s/in_%s_scale" % (dev, kind)))
+    return {a: int(rd("%s/in_%s_%s_raw" % (dev, kind, a))) * s for a in "xyz"}
+
+
+def ensure_proximity():
+    """Instantiate the STK3031 for the stk3310 driver (it is not in the DT)."""
+    subprocess.run(["modprobe", "stk3310"], stderr=subprocess.DEVNULL)
+    bus = i2c_bus(LIGHT_BUS)
+    if not os.path.exists("/sys/bus/i2c/devices/%d-0047" % bus):
+        with open("/sys/bus/i2c/devices/i2c-%d/new_device" % bus, "w") as f:
+            f.write("stk3335 0x47")
+        time.sleep(0.3)
+
+
+class Sensors:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.last = 0.0
+        self.light = self.mag = None
+        try:
+            ensure_proximity()
+        except OSError as e:
+            log("proximity:", e)
+        # st_lsm6dsx powers the chip up for every sysfs read and waits for a
+        # sample: ~340 ms at the default 12.5 Hz, ~25 ms at 416 Hz
+        for name in ("lsm6dsl_accel", "lsm6dsl_gyro"):
+            dev = iio_dev(name)
+            if dev:
+                try:
+                    with open(dev + "/sampling_frequency", "w") as f:
+                        f.write("416")
+                except OSError as e:
+                    log(name, "sampling_frequency:", e)
+        threading.Thread(target=self.idle_loop, daemon=True).start()
+
+    def idle_loop(self):
+        while True:
+            time.sleep(1)
+            with self.lock:
+                if time.time() - self.last > IDLE_S:
+                    for chip in (self.light, self.mag):
+                        if chip:
+                            try:
+                                chip.stop()
+                            except OSError:
+                                pass
+
+    def snapshot(self):
+        with self.lock:
+            self.last = time.time()
+            out = {"time": self.last}
+            try:
+                out["accel"] = vec(iio_dev("lsm6dsl_accel"), "accel")      # m/s^2
+                out["gyro"] = vec(iio_dev("lsm6dsl_gyro"), "anglvel")      # rad/s
+            except OSError as e:
+                out["motion_error"] = str(e)
+            prox = iio_dev("stk3310")
+            if prox:
+                try:
+                    out["proximity"] = int(rd(prox + "/in_proximity_raw"))
+                except OSError as e:
+                    out["proximity_error"] = str(e)
+            try:
+                self.light = self.light or TCS3701()
+                out["light"] = self.light.read()
+            except OSError as e:
+                out["light_error"] = str(e)
+                self.light = None
+            try:
+                self.mag = self.mag or YAS539()
+                m = self.mag.read()
+                m["heading"] = (math.degrees(math.atan2(m["y"], m["x"])) + 360) % 360
+                out["mag"] = m
+            except OSError as e:
+                out["mag_error"] = str(e)
+                self.mag = None
+            return out
+
+
+sensors = Sensors()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path.split("?")[0] != "/sensors":
+            self.send_error(404)
+            return
+        body = json.dumps(sensors.snapshot()).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+if __name__ == "__main__":
+    log("a40-sensord on 127.0.0.1:%d" % PORT)
+    Server(("127.0.0.1", PORT), Handler).serve_forever()

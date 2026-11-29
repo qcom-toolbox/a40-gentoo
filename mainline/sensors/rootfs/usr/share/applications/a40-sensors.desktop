@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Sensors
+GenericName=Sensor viewer
+Comment=Accelerometer, gyroscope, compass, light and proximity
+Exec=qml6 /usr/local/share/a40-sensors/main.qml
+Icon=preferences-desktop-accessibility
+Terminal=false
+Categories=Utility;System;
+Keywords=sensor;compass;level;accelerometer;gyro;light;proximity;
+X-KDE-FormFactor=handset;tablet;desktop;

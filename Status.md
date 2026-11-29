@@ -38,7 +38,7 @@ installed as a fallback.
 | 🦷 Bluetooth | SCSC `scsc_bt` + BlueZ; pairing and OBEX file receive | ✅ |
 | 📶 Cellular / Calls / SMS | No modem stack | ❌ |
 | 🛰️ GPS | | ❌ |
-| 🧭 Sensors | LSM6DSL accelerometer (i2c_6, 0x6b) is in the DT and `st_lsm6dsx` is built in, but the sensor rail is off: SCL/SDA read 0 V. Its LDO is on the S2MPU08 PMIC, which is reached through ACPM. [`iio-sensor-proxy`](mainline/overlay/sys-apps/iio-sensor-proxy) is packaged for auto-rotate | ❌ |
+| 🧭 Sensors | [Sensors app](mainline/sensors) and `a40-sensord`: LSM6DSL accelerometer + gyroscope (`st_lsm6dsx`), STK3031 proximity (`stk3310`), AMS TCS3701 light and YAS539 magnetometer (read from userspace). All are powered by gpg3-1, now a fixed regulator in the DT. No auto-rotate mount matrix yet | ⚠️ |
 | 🫆 Fingerprint | | ❌ |
 | 💳 NFC | | ❌ |
 | 📷 Camera | [Camera app](mainline/camera) for all three cameras: rear S5K2P6 (1×, ~15 fps preview, 1 MP photos), wide S5K5E9 (0.5×, ~14 fps, 1.3 MP) and front S5K2X5 (Selfie, ~9 fps, 4 MP), with auto-exposure; photos go to ~/Pictures/Camera. No ISP firmware: sensor -> MIPI -> CSIS VC0 DMA -> [`a40_physbuf`](mainline/a40-physbuf) ring -> `a40-bayer` -> `a40-camd` service -> QML app. No autofocus (its I2C bus hsi2c_3 is not in the DT); the front runs on one buffer (two froze the phone) | ⚠️ |

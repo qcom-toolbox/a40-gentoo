@@ -132,6 +132,23 @@
 		};
 	};
 
+	/*
+	 * Sensor supply: the stock board drives gpg3-1 high at boot (pinctrl
+	 * initial-state, no driver names it). It powers the sensors on stock
+	 * i2c_5 (STK3031 proximity 0x47, AMS TCS3701 light 0x39) and i2c_6
+	 * (LSM6DSL 0x6b, YAS539 magnetometer 0x2e); with it low both buses are
+	 * clamped to 0 V.
+	 */
+	sensor_vdd: regulator-sensor-vdd {
+		compatible = "regulator-fixed";
+		regulator-name = "sensor_vdd";
+		gpio = <&gpg3 1 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+		startup-delay-us = <10000>;
+	};
+
 	/* 3.3 V touchscreen supply, GPIO-switched (stock "tsp_avdd") */
 	tsp_avdd: regulator-tsp-avdd {
 		compatible = "regulator-fixed";
@@ -230,10 +247,16 @@
 };
 
 /*
+ * Stock i2c_5: STK3031 proximity (0x47, mainline stk3310; instantiated by
+ * a40-sensord) and AMS TCS3701 colour/light sensor (0x39, read by a40-sensord).
+ */
+&i2c_5 {
+	status = "okay";
+};
+
+/*
  * Stock i2c_6: LSM6DSL accelerometer/gyroscope (0x6b) and YAS539 magnetometer
- * (0x2e). Their supply is a PMIC (S2MPU08) LDO that mainline cannot switch on
- * yet (the PMIC is reached through ACPM): SCL/SDA read 0 V and st_lsm6dsx
- * fails with "timeout waiting for bus idle" until that rail is on.
+ * (0x2e, read by a40-sensord), powered by sensor_vdd.
  */
 &i2c_6 {
 	status = "okay";
@@ -241,6 +264,8 @@
 	accelerometer@6b {
 		compatible = "st,lsm6dsl";
 		reg = <0x6b>;
+		vdd-supply = <&sensor_vdd>;
+		vddio-supply = <&sensor_vdd>;
 		interrupt-parent = <&gpa0>;
 		interrupts = <3 IRQ_TYPE_LEVEL_HIGH>;
 		pinctrl-names = "default";

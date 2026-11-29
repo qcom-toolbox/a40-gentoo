@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# Galaxy A40 mainline: sensor readings for the Sensors app (127.0.0.1:8643)
+
+description="A40 sensor service (accelerometer, gyro, magnetometer, light, proximity)"
+command="/usr/local/bin/a40-sensord"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/a40-sensord.log"
+error_log="/var/log/a40-sensord.log"
+
+depend() {
+	need localmount
+	after modules udev
+}
+
+start_pre() {
+	case "$(uname -r)" in 4.4.*) eerror "not used on the 4.4 kernel"; return 1 ;; esac
+	return 0
+}

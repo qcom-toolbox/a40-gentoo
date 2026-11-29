@@ -1,0 +1,31 @@
+
+/*
+ * Sensor power: the stock board drives gpg3-1 high at boot (pinctrl
+ * initial-state, no driver names it). It switches the supply of the sensors
+ * on stock i2c_5 (light/proximity, 0x47) and i2c_6 (LSM6DSL 0x6b, YAS539
+ * 0x2e); with it low both buses are clamped to 0 V.
+ */
+&{/soc@0/pinctrl@139b0000/gpg3-gpio-bank} { phandle = <0x130>; };
+
+&{/} {
+	regulator-sensor-vdd {
+		compatible = "regulator-fixed";
+		regulator-name = "sensor_vdd";
+		gpio = <0x130 0x01 0x00>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+		startup-delay-us = <10000>;
+		phandle = <0x131>;
+	};
+};
+
+&{/soc@0/i2c@13890000/accelerometer@6b} {
+	vdd-supply = <0x131>;
+	vddio-supply = <0x131>;
+};
+
+/* stock i2c_5: light/proximity sensor (stk3x3x, 0x47) */
+&{/soc@0/i2c@13880000} {
+	status = "okay";
+};
