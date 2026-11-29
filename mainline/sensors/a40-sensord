@@ -111,7 +111,8 @@ class YAS539:
         x = (xy[0] - 16384) * 150           # xy1y2_to_xyz(), nT
         y = (xy[1] - xy[2]) * 866 // 10
         z = (-xy[1] - xy[2] + 32768) * 150
-        return {"x": x / 1000.0, "y": y / 1000.0, "z": z / 1000.0}   # uT
+        v = remap(YAS539_MATRIX, [x / 1000.0, y / 1000.0, z / 1000.0])
+        return dict(zip("xyz", v))          # uT, phone frame
 
     def stop(self):
         self.ready = False                  # single-shot mode: idle between reads
@@ -132,11 +133,25 @@ def rd(path):
         return f.read().strip()
 
 
+# All vectors are reported in the usual phone frame: x to the right, y to the
+# top of the screen, z out of the screen (flat and face up: accel z = +9.81).
+# LSM6DSL: stock DT st,orientation <1 0 1 0 1 1 1 1 0>, minus 1 per entry in
+# Samsung's lsm6dsl_core.c = [0 -1 0; -1 0 0; 0 0 -1].
+LSM6DSL_MATRIX = ((0, -1, 0), (-1, 0, 0), (0, 0, -1))
+# YAS539: stock DT yas,orientation <5> = YAS539_TRANSFORMATION[5].
+YAS539_MATRIX = ((1, 0, 0), (0, -1, 0), (0, 0, -1))
+
+
+def remap(m, v):
+    return [sum(m[i][j] * v[j] for j in range(3)) for i in range(3)]
+
+
 def vec(dev, kind):
     if not dev:
         return None
     s = float(rd("%s/in_%s_scale" % (dev, kind)))
-    return {a: int(rd("%s/in_%s_%s_raw" % (dev, kind, a))) * s for a in "xyz"}
+    raw = [int(rd("%s/in_%s_%s_raw" % (dev, kind, a))) * s for a in "xyz"]
+    return dict(zip("xyz", remap(LSM6DSL_MATRIX, raw)))
 
 
 def ensure_proximity():
@@ -206,7 +221,8 @@ class Sensors:
             try:
                 self.mag = self.mag or YAS539()
                 m = self.mag.read()
-                m["heading"] = (math.degrees(math.atan2(m["y"], m["x"])) + 360) % 360
+                # top edge towards magnetic north = 0, east = 90 (phone flat, uncalibrated)
+                m["heading"] = (math.degrees(math.atan2(-m["x"], m["y"])) + 360) % 360
                 out["mag"] = m
             except OSError as e:
                 out["mag_error"] = str(e)

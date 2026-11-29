@@ -63,7 +63,8 @@ ApplicationWindow {
     readonly property real mx: s.mag ? s.mag.x - magOffset[0] : 0
     readonly property real my: s.mag ? s.mag.y - magOffset[1] : 0
     readonly property real mz: s.mag ? s.mag.z - magOffset[2] : 0
-    readonly property real heading: (Math.atan2(my, mx) * 180 / Math.PI + 360) % 360
+    // phone frame (x right, y top): top edge to north = 0 deg, to east = 90 deg
+    readonly property real heading: (Math.atan2(-mx, my) * 180 / Math.PI + 360) % 360
     readonly property bool near: s.proximity !== undefined && s.proximity > nearThreshold
 
     component Card: Rectangle {
@@ -153,8 +154,9 @@ ApplicationWindow {
                         Rectangle {
                             width: 30; height: 30; radius: 15
                             readonly property real k: (level.width / 2 - 15) / 9.81
-                            x: level.width / 2 - 15 + Math.max(-1, Math.min(1, -win.ax / 9.81)) * (level.width / 2 - 15)
-                            y: level.height / 2 - 15 + Math.max(-1, Math.min(1, win.ay / 9.81)) * (level.height / 2 - 15)
+                            // the bubble floats to the high side: right edge up -> ax > 0
+                            x: level.width / 2 - 15 + Math.max(-1, Math.min(1, win.ax / 9.81)) * (level.width / 2 - 15)
+                            y: level.height / 2 - 15 + Math.max(-1, Math.min(1, -win.ay / 9.81)) * (level.height / 2 - 15)
                             color: Math.abs(win.ax) < 0.3 && Math.abs(win.ay) < 0.3 ? "#69f0ae" : "#ffd54f"
                             Behavior on x { NumberAnimation { duration: 110 } }
                             Behavior on y { NumberAnimation { duration: 110 } }
