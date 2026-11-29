@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""a40-camd: camera service for the Galaxy A40 on mainline Linux.
+
+Runs as root (it pokes CSIS registers through /dev/mem) and serves the
+camera app over HTTP on 127.0.0.1 only:
+
+  GET /preview.jpg?cam=rear|front|wide   next preview frame as PPM (starts or
+                                         switches the camera; counts as a heartbeat)
+  GET /shot?cam=...                      full-resolution photo, saved as JPEG
+                                         in the desktop user's ~/Pictures/Camera
+  GET /stop                              power the sensor down now
+  GET /status                            JSON state
+
+The sensor is powered only while the app keeps asking for preview frames:
+after IDLE_S seconds without a request it is stopped again.
+"""
+import http.server, io, json, os, pwd, signal, socketserver, subprocess, sys, threading, time, urllib.parse
+
+sys.path.insert(0, "/usr/local/lib/a40cam")
+import a40camlib
+
+PORT = 8642
+IDLE_S = 3.0
+BAYER = "/usr/local/bin/a40-bayer"
+USER = os.environ.get("A40CAM_USER", "user")
+AE_TARGET = 110.0          # mean green above black, of 959
+MAX_PREVIEW_FPS = 15       # keeps the CPU (and the phone) cool
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def bayer(cam, data, mode, scale=1):
+    p = cam.p
+    r = subprocess.run([BAYER, mode, str(cam.w), str(cam.h), "GRBG", str(p["rot"]), str(scale),
+                        str(p["mirror"])], input=data, capture_output=True, check=True)
+    mean_g = float(r.stderr.split()[-1])
+    return r.stdout, mean_g
+
+
+class Service:
+    def __init__(self):
+        self.lock = threading.Lock()           # guards camera start/stop/switch
+        self.cond = threading.Condition()
+        self.cam = None
+        self.want = None                       # camera name the app asks for
+        self.last_req = 0.0
+        self.preview = None                    # (seq, bytes, content type)
+        self.seq = 0
+        self.served = 0
+        self.error = None
+        self.fps = 0.0
+        self.broken = set()                    # cameras stopped for link errors/overruns
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    # ---------------------------------------------------------------- camera
+    def _start(self, name):
+        self._stop()
+        log("starting", name)
+        cam = a40camlib.Camera(name)
+        try:
+            sid = cam.start()
+        except Exception:
+            cam.close()
+            raise
+        log("%s sensor id %#06x, %dx%d" % (name, sid, cam.w, cam.h))
+        self.cam = cam
+        time.sleep(0.15)                        # let a few frames through
+
+    def _stop(self):
+        if self.cam:
+            log("stopping", self.cam.name)
+            try:
+                self.cam.stop()
+            finally:
+                self.cam.close()
+                self.cam = None
+
+    def auto_exposure(self, mean_g):
+        cam = self.cam
+        cur = cam.exposure * cam.gain / 0x20
+        ratio = AE_TARGET / max(mean_g, 0.5)
+        if 0.85 < ratio < 1.18:
+            return
+        ratio = max(0.4, min(2.5, ratio)) ** 0.7
+        want = cur * ratio
+        lines = min(want, cam.max_frame_length - 8)
+        gain = 0x20 * want / max(lines, 1)
+        if abs(lines - cam.exposure) > 1 or abs(gain - cam.gain) > 0.5:
+            cam.set_exposure(lines, gain)
+
+    # ---------------------------------------------------------------- loop
+    def loop(self):
+        t_fps, n_fps = time.time(), 0
+        while True:
+            idle = time.time() - self.last_req > IDLE_S
+            with self.lock:
+                try:
+                    if idle or not self.want:
+                        if self.cam:
+                            self._stop()
+                        cam = None
+                    else:
+                        if not self.cam or self.cam.name != self.want:
+                            self._start(self.want)
+                        cam = self.cam
+                        t_frame = time.time()
+                        raw = cam.latest_frame()
+                        cam.check_guards()
+                        err = cam.link_errors()
+                        if err:
+                            raise RuntimeError("%s: MIPI link errors %#x while streaming" % (cam.name, err))
+                        # rear/wide: full demosaic is cheap enough; front: half-res
+                        mode = "photo" if cam.p["preview_scale"] == 1 else "preview"
+                        ppm, mean_g = bayer(cam, raw, mode, 1)
+                        self.auto_exposure(mean_g)
+                        self.error = None
+                except RuntimeError as e:      # link errors / guard band hit: block this camera
+                    log("FATAL:", e)
+                    self.error = str(e)
+                    self.broken.add(self.want)
+                    self._stop()
+                    self.want = None
+                    cam = None
+                except Exception as e:                     # keep serving; report it
+                    log("error:", repr(e))
+                    self.error = repr(e)
+                    try:
+                        self._stop()
+                    except Exception:
+                        self.cam = None
+                    self.want = None
+                    cam = None
+            if cam is None:
+                time.sleep(0.1)
+                continue
+            # PPM, not JPEG: Qt reads it natively and Pillow's JPEG encoder
+            # would take ~130 ms per frame on the A53 cores
+            with self.cond:
+                self.seq += 1
+                self.preview = (self.seq, ppm, "image/x-portable-pixmap")
+                self.cond.notify_all()
+            time.sleep(max(0.0, 1.0 / MAX_PREVIEW_FPS - (time.time() - t_frame)))
+            n_fps += 1
+            if time.time() - t_fps > 2:
+                self.fps = n_fps / (time.time() - t_fps)
+                t_fps, n_fps = time.time(), 0
+
+    def get_preview(self, name, after=None):
+        """Wait for a frame newer than `after` (default: the last one served)."""
+        if name not in a40camlib.CAMERAS:
+            raise ValueError("unknown camera %r" % name)
+        if a40camlib.CAMERAS[name].get("disabled"):
+            self.error = "%s camera disabled: %s" % (name, a40camlib.CAMERAS[name]["disabled"])
+            return None
+        if name in self.broken:
+            return None
+        self.last_req = time.time()
+        self.want = name
+        if after is None:
+            after = self.served
+        deadline = time.time() + 2.0
+        with self.cond:
+            while time.time() < deadline:
+                if self.preview and self.preview[0] > after and self.cam and self.cam.name == name:
+                    self.served = self.preview[0]
+                    return self.preview
+                self.cond.wait(0.2)
+        return None
+
+    def shot(self, name):
+        if a40camlib.CAMERAS[name].get("disabled") or name in self.broken:
+            raise RuntimeError(self.error)
+        self.last_req = time.time()
+        with self.lock:
+            if not self.cam or self.cam.name != name:
+                self.want = name
+                self._start(name)
+                for _ in range(10):                         # settle exposure first
+                    _, mean_g = bayer(self.cam, self.cam.latest_frame(), "preview", 2)
+                    self.auto_exposure(mean_g)
+                    time.sleep(0.08)
+            raw = self.cam.latest_frame()
+            self.cam.check_guards()
+            ppm, _ = bayer(self.cam, raw, "photo", 1)
+            pw = pwd.getpwnam(USER)
+            d = os.path.join(pw.pw_dir, "Pictures", "Camera")
+            os.makedirs(d, exist_ok=True)
+            for p in (os.path.dirname(d), d):
+                os.chown(p, pw.pw_uid, pw.pw_gid)
+            base = time.strftime("IMG_%Y%m%d_%H%M%S")
+            path, i = os.path.join(d, base + ".jpg"), 1
+            while os.path.exists(path):
+                path, i = os.path.join(d, "%s_%d.jpg" % (base, i)), i + 1
+            if Image is not None:
+                Image.open(io.BytesIO(ppm)).save(path, "JPEG", quality=92)
+            else:
+                path = path[:-4] + ".ppm"
+                open(path, "wb").write(ppm)
+            os.chown(path, pw.pw_uid, pw.pw_gid)
+            log("photo", path)
+            return path
+
+    def stop(self):
+        self.want = None
+        with self.lock:
+            self._stop()
+
+    def status(self):
+        cam = self.cam
+        return {"camera": cam.name if cam else None, "want": self.want, "fps": round(self.fps, 1),
+                "exposure": cam.exposure if cam else None, "gain": cam.gain if cam else None,
+                "error": self.error, "broken": sorted(self.broken),
+                "cameras": {k: v["label"] for k, v in a40camlib.CAMERAS.items() if not v.get("disabled")}}
+
+
+svc = Service()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, body, ctype="application/json"):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass                                # the app dropped a stale request
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        q = dict(urllib.parse.parse_qsl(u.query))
+        try:
+            if u.path == "/preview.jpg":
+                after = int(q["after"]) if "after" in q else None
+                pv = svc.get_preview(q.get("cam", "rear"), after)
+                if pv is None:
+                    self.reply(503, {"error": svc.error or "no frame"})
+                else:
+                    self.reply(200, pv[1], pv[2])
+            elif u.path == "/shot":
+                self.reply(200, {"file": svc.shot(q.get("cam", "rear"))})
+            elif u.path == "/stop":
+                svc.stop()
+                self.reply(200, {"ok": True})
+            elif u.path == "/status":
+                self.reply(200, svc.status())
+            else:
+                self.reply(404, {"error": "not found"})
+        except Exception as e:
+            log("request error:", repr(e))
+            self.reply(500, {"error": repr(e)})
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def on_term(*_):
+    raise SystemExit(0)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, on_term)       # so the finally below stops the hardware
+    a40camlib.stop_all_csis()                    # nothing may still be writing to memory
+    log("a40-camd on 127.0.0.1:%d" % PORT)
+    try:
+        Server(("127.0.0.1", PORT), Handler).serve_forever()
+    finally:
+        svc.stop()
+        a40camlib.stop_all_csis()

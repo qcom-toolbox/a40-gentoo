@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# Galaxy A40 mainline: camera service for the A40 Camera app (127.0.0.1:8642)
+
+description="A40 camera service (sensors stay off until the app asks for frames)"
+command="/usr/local/bin/a40-camd"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/a40-camd.log"
+error_log="/var/log/a40-camd.log"
+
+depend() {
+	need localmount
+	after modules udev
+}
+
+start_pre() {
+	case "$(uname -r)" in 4.4.*) eerror "not used on the 4.4 kernel"; return 1 ;; esac
+	return 0
+}

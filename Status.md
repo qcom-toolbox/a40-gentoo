@@ -41,7 +41,7 @@ installed as a fallback.
 | 🧭 Sensors | LSM6DSL accelerometer (i2c_6, 0x6b) is in the DT and `st_lsm6dsx` is built in, but the sensor rail is off: SCL/SDA read 0 V. Its LDO is on the S2MPU08 PMIC, which is reached through ACPM. [`iio-sensor-proxy`](mainline/overlay/sys-apps/iio-sensor-proxy) is packaged for auto-rotate | ❌ |
 | 🫆 Fingerprint | | ❌ |
 | 💳 NFC | | ❌ |
-| 📷 Camera | Rear S5K2P6 takes raw photos (no ISP firmware): sensor -> MIPI -> CSIS1 VC0 DMA into an [`a40_physbuf`](mainline/a40-physbuf) buffer ([`a40-cam-raw.py`](mainline/tools/a40-cam-raw.py), 1152x864 binned, RAW10 stored as 16-bit, GRBG; [`a40-cam-raw2png.py`](mainline/tools/a40-cam-raw2png.py) converts). Camera I2C buses and S2MPB03 PMIC in the DT. No autofocus, auto-exposure, V4L2 driver, front/wide cameras yet | ⚠️ |
+| 📷 Camera | [Camera app](mainline/camera) for all three cameras: rear S5K2P6 (1×, ~15 fps preview, 1 MP photos), wide S5K5E9 (0.5×, ~14 fps, 1.3 MP) and front S5K2X5 (Selfie, ~9 fps, 4 MP), with auto-exposure; photos go to ~/Pictures/Camera. No ISP firmware: sensor -> MIPI -> CSIS VC0 DMA -> [`a40_physbuf`](mainline/a40-physbuf) ring -> `a40-bayer` -> `a40-camd` service -> QML app. No autofocus (its I2C bus hsi2c_3 is not in the DT); the front runs on one buffer (two froze the phone) | ⚠️ |
 | 📳 Vibration | S2MU106 haptic, no driver yet | ❌ |
 | 😴 Sleep / wake | Screen off/on (idle, power key) switches the backlight; idle suspend and resume work (wake by touch or power key); USB and Wi-Fi are down while asleep. Idle screen-off is disabled in `powerdevilrc` | ⚠️ |
 | 🔁 Restart / Shut Down | `reboot` (also to recovery/download) works; power off hangs (no PMIC power-off driver) | ⚠️ |

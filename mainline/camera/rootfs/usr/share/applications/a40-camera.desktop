@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Camera
+GenericName=Camera
+Comment=Take photos with the A40 cameras
+Exec=qml6 /usr/local/share/a40-camera/main.qml
+Icon=camera-photo
+Terminal=false
+Categories=AudioVideo;Graphics;Photography;
+Keywords=camera;photo;selfie;
+X-KDE-FormFactor=handset;tablet;desktop;
