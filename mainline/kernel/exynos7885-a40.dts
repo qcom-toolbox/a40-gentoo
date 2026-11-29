@@ -10,6 +10,7 @@
 #include "exynos7885.dtsi"
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
+#include <dt-bindings/soc/samsung,exynos-usi.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/usb/pd.h>
 
@@ -244,6 +245,81 @@
 		interrupts = <3 IRQ_TYPE_LEVEL_HIGH>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&acc_irq>;
+	};
+};
+
+/*
+ * Camera: front S5K2X5 (hsi2c_0, 0x10), rear main S5K2P6 (hsi2c_1, 0x2d),
+ * rear wide S5K5E9 (hsi2c_2, 0x10), all powered by the S2MPB03 camera PMIC
+ * (hsi2c_4 = USI0 in I2C mode, 0x56). See mainline/tools/a40-cam-probe.py.
+ */
+&soc {
+	syscon_peri: syscon@10030000 {
+		compatible = "samsung,exynos7885-sysreg-peri", "syscon";
+		reg = <0x10030000 0x10000>;
+	};
+
+	hsi2c_0: i2c@138a0000 {
+		compatible = "samsung,exynos7-hsi2c";
+		reg = <0x138a0000 0x1000>;
+		interrupts = <GIC_SPI 257 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&cmu_peri CLK_GOUT_HSI2C0_PCLK>;
+		clock-names = "hsi2c";
+		clock-frequency = <400000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hs_i2c0_bus>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	hsi2c_1: i2c@138b0000 {
+		compatible = "samsung,exynos7-hsi2c";
+		reg = <0x138b0000 0x1000>;
+		interrupts = <GIC_SPI 258 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&cmu_peri CLK_GOUT_HSI2C1_PCLK>;
+		clock-names = "hsi2c";
+		clock-frequency = <400000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hs_i2c1_bus>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	hsi2c_2: i2c@138c0000 {
+		compatible = "samsung,exynos7-hsi2c";
+		reg = <0x138c0000 0x1000>;
+		interrupts = <GIC_SPI 259 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&cmu_peri CLK_GOUT_HSI2C2_PCLK>;
+		clock-names = "hsi2c";
+		clock-frequency = <400000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hs_i2c2_bus>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	usi0: usi@13920000 {
+		compatible = "samsung,exynos8895-usi";
+		ranges = <0x0 0x13920000 0x1000>;
+		clocks = <&cmu_peri CLK_GOUT_USI0_PCLK>, <&cmu_peri CLK_GOUT_USI0_SCLK>;
+		clock-names = "pclk", "ipclk";
+		samsung,sysreg = <&syscon_peri 0x2000>;
+		samsung,mode = <USI_MODE_I2C>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		hsi2c_4: i2c@0 {
+			compatible = "samsung,exynos8895-hsi2c";
+			reg = <0x0 0x1000>;
+			interrupts = <GIC_SPI 267 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_peri CLK_GOUT_USI0_PCLK>;
+			clock-names = "hsi2c";
+			clock-frequency = <400000>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&hs_i2c4_bus>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
 	};
 };
 

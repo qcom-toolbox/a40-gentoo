@@ -41,7 +41,7 @@ installed as a fallback.
 | 🧭 Sensors | LSM6DSL accelerometer (i2c_6, 0x6b) is in the DT and `st_lsm6dsx` is built in, but the sensor rail is off: SCL/SDA read 0 V. Its LDO is on the S2MPU08 PMIC, which is reached through ACPM. [`iio-sensor-proxy`](mainline/overlay/sys-apps/iio-sensor-proxy) is packaged for auto-rotate | ❌ |
 | 🫆 Fingerprint | | ❌ |
 | 💳 NFC | | ❌ |
-| 📷 Camera | | ❌ |
+| 📷 Camera | Started: the sensor I2C buses and the S2MPB03 camera PMIC (USI0) are in the DT; the rear main S5K2P6 powers up and returns its ID 0x2106 ([`a40-cam-probe.py`](mainline/tools/a40-cam-probe.py), needs `dev-libs/libgpiod[tools]`). No CSIS/FIMC-IS (image capture) yet | ⚠️ |
 | 📳 Vibration | S2MU106 haptic, no driver yet | ❌ |
 | 😴 Sleep / wake | Screen off/on (idle, power key) switches the backlight; idle suspend and resume work (wake by touch or power key); USB and Wi-Fi are down while asleep. Idle screen-off is disabled in `powerdevilrc` | ⚠️ |
 | 🔁 Restart / Shut Down | `reboot` (also to recovery/download) works; power off hangs (no PMIC power-off driver) | ⚠️ |
