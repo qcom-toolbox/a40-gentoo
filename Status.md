@@ -42,7 +42,7 @@ installed as a fallback.
 | 🫆 Fingerprint | | ❌ |
 | 💳 NFC | | ❌ |
 | 📷 Camera | [Camera app](mainline/camera) for all three cameras: rear S5K2P6 (1×, ~15 fps preview, 1 MP photos), wide S5K5E9 (0.5×, ~14 fps, 1.3 MP) and front S5K2X5 (Selfie, ~9 fps, 4 MP), with auto-exposure; photos go to ~/Pictures/Camera. No ISP firmware: sensor -> MIPI -> CSIS VC0 DMA -> [`a40_physbuf`](mainline/a40-physbuf) ring -> `a40-bayer` -> `a40-camd` service -> QML app. No autofocus (its I2C bus hsi2c_3 is not in the DT); the front runs on one buffer (two froze the phone) | ⚠️ |
-| 📳 Vibration | S2MU106 haptic, no driver yet | ❌ |
+| 📳 Vibration | Coin (ERM) motor on the S2MU106 haptic block (i2c-1 0x3A), enabled by gpp0-3 (`gpiochip10` line 3) per the stock overlay (`operation_mode` 1 = ERM_GPIO). S-Boot leaves it in ERM_HDPWM mode (`0x09`=`0x41`), boost auto at 5.5 V, matching Samsung's driver. Neither gpp0-3 high nor ERM_I2C (`0x09`=`0x01`) vibrates; PWM on gpp0-3 makes the screen flicker (current drawn) but still no vibration, and there was no buzz on reboot. Motor or connector may be dead | ❌ |
 | 😴 Sleep / wake | Screen off/on (idle, power key) switches the backlight; idle suspend and resume work (wake by touch or power key); USB and Wi-Fi are down while asleep. Idle screen-off is disabled in `powerdevilrc` | ⚠️ |
 | 🔁 Restart / Shut Down | `reboot` (also to recovery/download) works; power off hangs (no PMIC power-off driver) | ⚠️ |
 | 🪵 USB | DWC3 gadget, NCM `usb0` 172.16.42.1 + SSH (keys only) | ✅ |
