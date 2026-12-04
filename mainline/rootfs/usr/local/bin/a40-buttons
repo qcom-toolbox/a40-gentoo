@@ -3,13 +3,17 @@
 
 Grabs the gpio-keys input device so the keys do not reach KDE/elogind, then:
   Power        -> screen off / on (DCS display off via the backlight driver);
-                  while off the touchscreen is grabbed too, so pocket taps do nothing
+                  while off the touchscreen is grabbed too, so pocket taps do nothing.
+                  SLEEP_DELAY s after the screen goes off the phone suspends
+                  (s2idle), unless it is on charger power, sound is playing or
+                  recording, or /run/a40-stay-awake exists. The power key wakes
+                  it (gpio-keys is the only wakeup source) and turns the screen on.
   Volume up    -> KEY_VOLUMEUP   } passed on through a uinput keyboard, so KDE
   Volume down  -> KEY_VOLUMEDOWN } changes the sound volume (with its OSD)
 The brightness (now set from the quick settings) is still saved in
 /var/lib/a40-buttons/brightness and restored at start. Needs the uinput module.
 """
-import fcntl, glob, os, select, struct, sys, time
+import errno, fcntl, glob, os, select, struct, sys, time
 
 EVIOCGRAB = 0x40044590
 EV_KEY = 1
@@ -21,6 +25,61 @@ STEPS = [5, 12, 25, 45, 70, 100, 135, 175, 215, 255]
 EV_SYN = 0
 UI_SET_EVBIT, UI_SET_KEYBIT = 0x40045564, 0x40045565
 UI_DEV_SETUP, UI_DEV_CREATE = 0x405c5503, 0x5501
+SLEEP_DELAY = 10                        # s of screen off before suspending
+RETRY_DELAY = 3                         # s before retrying a refused suspend
+GPU_PM = "/sys/devices/platform/soc@0/11500000.gpu/power/runtime_status"
+STAY_AWAKE = "/run/a40-stay-awake"
+
+
+def log(msg):
+    print("a40-buttons: " + msg, flush=True)
+
+
+def may_sleep():
+    """Phone-style auto sleep: only on battery, with no audio stream running."""
+    if os.path.exists(STAY_AWAKE):
+        return False
+    try:
+        with open("/sys/class/power_supply/usb/online") as f:
+            if f.read().strip() == "1":
+                return False            # charging: a40-charger must keep feeding the watchdog
+    except OSError:
+        pass
+    for st in glob.glob("/proc/asound/card*/pcm*/sub*/status"):
+        try:
+            with open(st) as f:
+                if "RUNNING" in f.read():
+                    return False
+        except OSError:
+            pass
+    return True
+
+
+def wait_gpu_idle(timeout=3.0):
+    """Panfrost refuses system suspend (-EBUSY) while a GPU job is queued, e.g.
+    KWin's last frame: wait until it has runtime-suspended."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            with open(GPU_PM) as f:
+                if f.read().strip() == "suspended":
+                    return True
+        except OSError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def suspend():
+    """s2idle; returns True after a real sleep and resume."""
+    wait_gpu_idle()
+    try:
+        with open("/sys/power/state", "w") as f:
+            f.write("freeze")
+        return True
+    except OSError as e:
+        log("suspend refused (%s)" % errno.errorcode.get(e.errno, e.errno))
+        return False
 
 
 def make_volume_keyboard():
@@ -94,8 +153,22 @@ def main():
     vol_fd = make_volume_keyboard()
     touch_fd = None
     screen_on = True
+    sleep_at = None                             # monotonic time to suspend at
     while True:
-        select.select([kfd], [], [])
+        timeout = None if sleep_at is None else max(0, sleep_at - time.monotonic())
+        if not select.select([kfd], [], [], timeout)[0]:
+            sleep_at = None
+            if not screen_on and may_sleep():
+                if suspend():
+                    log("resumed")
+                    # the waking power key press is in kfd now and turns the
+                    # screen on; if something else woke us, sleep again later
+                    sleep_at = time.monotonic() + SLEEP_DELAY
+                else:
+                    sleep_at = time.monotonic() + RETRY_DELAY
+            elif not screen_on:
+                sleep_at = time.monotonic() + SLEEP_DELAY   # check again later
+            continue
         data = os.read(kfd, EVENT.size * 16)
         for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
             _, _, etype, code, value = EVENT.unpack_from(data, off)
@@ -108,16 +181,21 @@ def main():
             if value == 0:                          # presses and autorepeat only
                 continue
             if code == KEY_POWER and value == 1:
-                screen_on = not screen_on
+                # follow the real backlight state: the elogind sleep hook
+                # (a40-sleep) switches it off for menu/idle sleep too
+                screen_on = read_int(BL + "/bl_power", 0) != 0
                 write(BL + "/bl_power", 0 if screen_on else 4)
                 if not screen_on:
                     t = find_input("zinitix") or find_input("sec_touchscreen")
-                    if t:
+                    if t and touch_fd is None:
                         touch_fd = os.open(t, os.O_RDONLY | os.O_NONBLOCK)
                         fcntl.ioctl(touch_fd, EVIOCGRAB, 1)
-                elif touch_fd is not None:
-                    os.close(touch_fd)          # closing releases the grab
-                    touch_fd = None
+                    sleep_at = time.monotonic() + SLEEP_DELAY
+                else:
+                    sleep_at = None
+                    if touch_fd is not None:
+                        os.close(touch_fd)      # closing releases the grab
+                        touch_fd = None
 
 
 if __name__ == "__main__":

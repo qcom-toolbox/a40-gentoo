@@ -251,6 +251,8 @@ static void platform_mif_unregister_irq(struct platform_mif *platform)
 {
 	SCSC_TAG_INFO_DEV(PLAT_MIF, platform->dev, "Unregistering IRQs\n");
 
+	disable_irq_wake(platform->wlbt_irq[PLATFORM_MIF_MBOX].irq_num);
+	disable_irq_wake(platform->wlbt_irq[PLATFORM_MIF_WDOG].irq_num);
 	devm_free_irq(platform->dev, platform->wlbt_irq[PLATFORM_MIF_MBOX].irq_num, platform);
 	devm_free_irq(platform->dev, platform->wlbt_irq[PLATFORM_MIF_WDOG].irq_num, platform);
 	/* Reset irq_disabled_cnt for WDOG IRQ since the IRQ itself is here unregistered and disabled */
@@ -293,6 +295,18 @@ static int platform_mif_register_irq(struct platform_mif *platform)
 		err = -ENODEV;
 		return err;
 	}
+
+	/*
+	 * A40 mainline: let the WLBT firmware wake the system. In s2idle every
+	 * IRQ that is not a wakeup source stays masked; the firmware then gets no
+	 * answer to its host-wake mailbox interrupt (e.g. a frame to deliver) and
+	 * its watchdog fires after some 20-30 s ("WLBT FW failure"), leaving
+	 * Wi-Fi dead until a reboot. On Samsung's kernel the PMU wakes the SoC
+	 * for WLBT instead (WAKEUP_STAT WIFI_ACTIVE, cleared in resume below).
+	 */
+	if (enable_irq_wake(platform->wlbt_irq[PLATFORM_MIF_MBOX].irq_num) ||
+	    enable_irq_wake(platform->wlbt_irq[PLATFORM_MIF_WDOG].irq_num))
+		SCSC_TAG_WARNING_DEV(PLAT_MIF, platform->dev, "WLBT IRQs cannot wake the system\n");
 
 #ifdef CONFIG_SCSC_ENABLE_ALIVE_IRQ
 	/* Register ALIVE irq */

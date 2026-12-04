@@ -1,0 +1,21 @@
+#!/bin/sh
+# elogind sleep hook for the Galaxy A40 (power menu Sleep, PowerDevil idle suspend).
+# $1 = pre|post, $2 = suspend|hibernate|hybrid-sleep|suspend-then-hibernate
+#
+# pre: Panfrost refuses system suspend (-EBUSY, "Some devices failed to
+# suspend") while a GPU job is still queued, which is what KWin's lock screen
+# fade leaves behind right before the freeze; wait until the GPU has
+# runtime-suspended (idle), at most 3 s. Then switch the backlight off: s2idle
+# would otherwise keep the panel lit. The power key wakes the phone and
+# a40-buttons, which follows bl_power, turns the screen back on.
+GPU=/sys/devices/platform/soc@0/11500000.gpu/power/runtime_status
+BL=/sys/class/backlight/panel
+
+[ "$1" = pre ] || exit 0
+i=0
+while [ $i -lt 60 ] && [ -r $GPU ] && [ "$(cat $GPU)" != suspended ]; do
+	sleep 0.05
+	i=$((i + 1))
+done
+[ -w $BL/bl_power ] && echo 4 > $BL/bl_power
+exit 0
