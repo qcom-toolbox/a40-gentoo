@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+# Galaxy A40 mainline: vibration motor as a force-feedback input device ("a40-vibrator")
+
+description="A40 vibration motor (S2MU106 haptic, gpp0-3)"
+command="/usr/local/bin/a40-haptic"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/a40-haptic.log"
+error_log="/var/log/a40-haptic.log"
+
+depend() {
+	need localmount
+	after modules udev
+}
+
+start_pre() {
+	case "$(uname -r)" in 4.4.*) eerror "not used on the 4.4 kernel"; return 1 ;; esac
+	modprobe -q uinput 2>/dev/null
+	return 0
+}

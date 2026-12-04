@@ -1,0 +1,4 @@
+# A40 haptics: feedbackd for Plasma Mobile vibration (a40-haptic)
+dev-libs/feedbackd ~arm64
+dev-libs/feedbackd-device-themes ~arm64
+dev-libs/gmobile ~arm64

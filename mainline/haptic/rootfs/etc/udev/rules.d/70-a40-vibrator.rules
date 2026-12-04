@@ -1,0 +1,2 @@
+# A40 vibration motor (a40-haptic): let the desktop user's feedbackd and apps use it
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="a40-vibrator", ENV{FEEDBACKD_TYPE}="vibra", TAG+="uaccess", GROUP="input", MODE="0660"
