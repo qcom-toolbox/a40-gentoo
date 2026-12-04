@@ -5,7 +5,8 @@
 Both sit on the SPEEDY bus, which only the APM (ACPM firmware) drives. Samsung's
 kernel reaches them with acpm_mfd.c over ACPM IPC channel 2 (stock DT
 "s2mpu08mfd", acpm-ipc-channel = <2>):
-  cmd[0] = seq << 16 | type << 8 | reg     type 0x01 = PMIC, 0x07 = codec (CODECA)
+  cmd[0] = seq << 16 | type << 8 | reg     type 0x01 = PMIC, 0x03 = COD3035X codec
+  (DT cod3035x@03, SPEEDY address 3), 0x07 = LassenA analog companion (CODECA)
   cmd[1] = func | value << 8               func 0 read, 1 write, 2 update (mask << 16)
   reply cmd[1]: data in bits 8-15, return code in bits 24-31 (0 = ok)
 The AP writes the channel's rx_* queue and reads replies from tx_* (see a40-acpmq.py).
@@ -20,7 +21,7 @@ import mmap, os, sys, time
 
 SRAM, SRAM_SIZE, MBOX = 0x02052000, 0x1b000, 0x11c40000
 CH = 2
-TYPES = {"pmic": 0x01, "codec": 0x07}
+TYPES = {"pmic": 0x01, "codec": 0x03, "codeca": 0x07}
 
 
 class ACPM:

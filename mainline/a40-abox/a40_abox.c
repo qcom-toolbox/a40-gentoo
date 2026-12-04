@@ -71,7 +71,8 @@
 #define RDMA0		0x1000
 #define RDMA_SBANK	0x20
 #define RDMA_STATUS	0x30
-#define WDMA0		0x2000
+#define WDMA0		0x2000	/* records from RECP, unused */
+#define WDMA1		0x2100	/* fed by SIFM0 <- NSRC0 (Samsung abox.c DAPM routes) */
 #define WDMA_SBANK	0x20
 #define WDMA_STATUS	0x30
 
@@ -88,7 +89,7 @@
 #define ACPM_MBOX	0x11c40000
 #define ACPM_CHAN	2
 #define ACPM_CHTAB	0x216c
-#define SPEEDY_CODEC	0x07
+#define SPEEDY_CODEC	0x03	/* COD3035X: DT cod3035x@03 (i2c-speedy-address); 0x07 is LassenA */
 
 /* SRAM IPC layout (stock DT abox node) */
 #define IPC_TX		0x22000
@@ -105,7 +106,8 @@
 #define PAD_RET_ABOX	0x3048
 
 enum { IPC_SYSTEM = 1, IPC_PCMPLAYBACK = 2, IPC_PCMCAPTURE = 3, IPC_ABOX_CONFIG = 0xa };
-enum { SET_INMUX0_SAMPLE_RATE = 5, SET_INMUX0_FORMAT = 0x14 };
+enum { SET_INMUX1_SAMPLE_RATE = 6, SET_INMUX1_FORMAT = 0x15 };
+#define CAP_CH		1	/* firmware input channel = WDMA index */
 enum { ABOX_RESUME = 2, ABOX_CHANGE_GEAR = 4 };
 enum { PCM_OPEN = 11, PCM_CLOSE = 12, PCM_HW_PARAMS = 14, PCM_HW_FREE = 15,
        PCM_PREPARE = 16, PCM_TRIGGER = 17, PCM_SET_BUFFER = 20 };
@@ -144,7 +146,7 @@ struct a40_abox {
 	bool running;
 	struct snd_dma_buffer pb_dmab;
 
-	/* capture: main mic -> COD3035X -> UAIF0 -> NSRC0 -> SIFM0 -> WDMA0 */
+	/* capture: main mic -> COD3035X -> UAIF0 -> NSRC0 -> SIFM0 -> WDMA1 */
 	void *cap_buf;
 	dma_addr_t cap_phys;
 	void __iomem *acpm, *mbox, *pinaud;
@@ -160,10 +162,9 @@ struct a40_abox {
 
 #include "cod3035x_seq.h"
 
-/* The main-mic capture path is not finished yet (WDMA0 receives no samples). */
-static bool mic;
+static bool mic = true;
 module_param(mic, bool, 0444);
-MODULE_PARM_DESC(mic, "add the (experimental) main-mic capture stream");
+MODULE_PARM_DESC(mic, "main-mic capture stream (default on; mic=0 for playback only)");
 
 /* ---------------------------------------------------------------- IPC */
 
@@ -330,6 +331,15 @@ static int mic_power(struct a40_abox *a, bool on)
 		a->codec_ready = true;
 	}
 	ret = codec_seq(a, cod_mic_on, ARRAY_SIZE(cod_mic_on));
+	/*
+	 * ADC digital gain +12 dB (0x47/0x48 DVOL_ADL/ADR, 0x00 = +12 dB, 0.5 dB
+	 * steps down; cod_init leaves 0x18 = 0 dB). With the +20 dB MIC1 boost
+	 * of cod_init, speech at arm's length peaked near -30 dBFS at 0 dB.
+	 */
+	if (!ret)
+		ret = codec_wr(a, 0x47, 0x00);
+	if (!ret)
+		ret = codec_wr(a, 0x48, 0x00);
 	if (!ret)
 		a->mic_on = true;
 	return ret;
@@ -726,13 +736,16 @@ static const struct snd_pcm_ops a40_pcm_ops = {
 
 /*
  * Main microphone (stock mixer_paths "media-mic"): MIC1 -> COD3035X ADC L/R ->
- * I2S (codec slave) -> UAIF0 -> NSRC0 -> SIFM0 -> WDMA0, the WDMA driven by
- * the firmware as in Samsung's abox_wdma.c. The position comes from WDMA0's
- * status, polled like playback.
+ * I2S (codec slave) -> UAIF0 -> NSRC0 -> SPUM ASRC1 -> SIFM0 -> WDMA1, the WDMA
+ * driven by the firmware (input channel 1) as in Samsung's abox_wdma.c. WDMA0
+ * is not on this path: it records from RECP (RSRC/PIFS), see abox.c's DAPM
+ * routes; with channel 0 the firmware started WDMA0 and nothing arrived. The
+ * position comes from WDMA1's status, polled like playback.
  */
 static int abox_cap_msg(struct a40_abox *a, u32 type, u32 p0, u32 p1, u32 p2)
 {
-	u32 w[7] = { IPC_PCMCAPTURE, 0, type, 0, p0, p1, p2 };
+	/* ABOX_IPC_MSG: ipcid, task_id, msgtype, channel_id (both = WDMA index) */
+	u32 w[7] = { IPC_PCMCAPTURE, CAP_CH, type, CAP_CH, p0, p1, p2 };
 
 	return abox_ipc(a, IPC_PCMCAPTURE, w, ARRAY_SIZE(w));
 }
@@ -740,7 +753,7 @@ static int abox_cap_msg(struct a40_abox *a, u32 type, u32 p0, u32 p1, u32 p2)
 static enum hrtimer_restart a40_cap_timer_fn(struct hrtimer *t)
 {
 	struct a40_abox *a = container_of(t, struct a40_abox, cap_timer);
-	u32 st = readl(a->sfr + WDMA0 + WDMA_STATUS);
+	u32 st = readl(a->sfr + WDMA1 + WDMA_STATUS);
 	unsigned int off = ((st >> 16) & 0x1fff) << 4, period;
 
 	if (!a->cap_running)
@@ -822,7 +835,7 @@ static int a40_cap_prepare(struct snd_pcm_substream *ss)
 	upd(a->cmu + 0x181c, 0x1f, 15);			/* BCLK 1.536 MHz */
 	upd(a->cmu + 0x100c, 1, 0);
 	upd(a->sfr + ROUTE_CTRL1, 0xf, 8);			/* NSRC0 <- UAIF0 */
-	upd(a->sfr + SPUM_CTRL0, BIT(7) | BIT(4), BIT(4));	/* NSRC0 -> WDMA, ASRC on */
+	upd(a->sfr + SPUM_CTRL0, BIT(7) | BIT(4), BIT(4));	/* SIFM0 -> WDMA1, ASRC1 on */
 	writel(0x0904f000 | BIT(23), a->sfr + UAIF0_CTRL1);	/* I2S S16 2 slots */
 	writel(0x01000004, a->sfr + UAIF0_CTRL0);	/* master, mic input off */
 
@@ -832,8 +845,8 @@ static int a40_cap_prepare(struct snd_pcm_substream *ss)
 	if (ret)
 		return ret;
 
-	abox_config_msg(a, SET_INMUX0_SAMPLE_RATE, 48000, 0);
-	abox_config_msg(a, SET_INMUX0_FORMAT, 16, 2);
+	abox_config_msg(a, SET_INMUX1_SAMPLE_RATE, 48000, 0);
+	abox_config_msg(a, SET_INMUX1_FORMAT, 16, 2);
 	ret = abox_cap_msg(a, PCM_SET_BUFFER, IOVA_WDMA_BUF, a->cap_period_bytes,
 			   a->cap_buffer_bytes / a->cap_period_bytes);
 	if (!ret)
@@ -856,7 +869,7 @@ static int a40_cap_trigger(struct snd_pcm_substream *ss, int cmd)
 		ret = abox_cap_msg(a, PCM_TRIGGER, 1, 0, 0);
 		if (ret)
 			return ret;
-		writel(0x80, a->sfr + WDMA0 + WDMA_SBANK);
+		writel(0x80, a->sfr + WDMA1 + WDMA_SBANK);
 		a->cap_last_period = 0;
 		a->cap_running = true;
 		hrtimer_start(&a->cap_timer, ms_to_ktime(5), HRTIMER_MODE_REL);
@@ -875,7 +888,7 @@ static int a40_cap_trigger(struct snd_pcm_substream *ss, int cmd)
 static snd_pcm_uframes_t a40_cap_pointer(struct snd_pcm_substream *ss)
 {
 	struct a40_abox *a = snd_pcm_substream_chip(ss);
-	u32 st = readl(a->sfr + WDMA0 + WDMA_STATUS);
+	u32 st = readl(a->sfr + WDMA1 + WDMA_STATUS);
 	unsigned int off = (((st >> 16) & 0x1fff) << 4) % 0x10000;
 
 	off -= off % a->cap_period_bytes;
