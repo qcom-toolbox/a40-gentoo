@@ -1,3 +1,3 @@
-# append to /etc/conf.d/modules (OpenRC): load the SCSC Wi-Fi + Bluetooth modules on
+# append to /etc/conf.d/modules (OpenRC): load the A40 out-of-tree modules on
 # the 7.4 mainline kernel only, in dependency order
-modules_7_4="scsc_logring scsc_platform_mif scsc_mx scsc_wlan scsc_bt"
+modules_7_4="scsc_logring scsc_platform_mif scsc_mx scsc_wlan scsc_bt a40_cpufreq uinput a40_poweroff"

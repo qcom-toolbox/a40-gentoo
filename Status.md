@@ -45,7 +45,7 @@ installed as a fallback.
 | 📷 Camera | [Camera app](mainline/camera) for all three cameras: rear S5K2P6 (1×, ~15 fps preview, 1 MP photos), wide S5K5E9 (0.5×, ~14 fps, 1.3 MP) and front S5K2X5 (Selfie, ~9 fps, 4 MP), with auto-exposure; photos go to ~/Pictures/Camera. No ISP firmware: sensor -> MIPI -> CSIS VC0 DMA -> [`a40_physbuf`](mainline/a40-physbuf) ring -> `a40-bayer` -> `a40-camd` service -> QML app. No autofocus (its I2C bus hsi2c_3 is not in the DT); the front runs on one buffer (two froze the phone) | ⚠️ |
 | 📳 Vibration | [`a40-haptic`](mainline/haptic): S2MU106 haptic (ERM) motor on gpp0-3, after setting AMPCOEF1 (0x19) to 0x74 like Samsung's driver (S-Boot leaves 0x7f, and the motor does not move). Standard force-feedback device "a40-vibrator", used by feedbackd, so Plasma Mobile haptics vibrate | ✅ |
 | 😴 Sleep / wake | [`a40-buttons`](mainline/rootfs/usr/local/bin/a40-buttons) switches the backlight off on power key and suspends (`s2idle`) after 10 s on battery when no audio is active (or via elogind sleep + [`a40-sleep`](mainline/rootfs/etc/elogind/system-sleep/a40-sleep) hook, both waiting for Panfrost to runtime-suspend first). Power key wakes the screen; WLBT MBOX/WDOG IRQs are wakeup sources ([`platform_mif.c`](mainline/scsc/core/platform_mif.c)), so Wi-Fi wakes the SoC for packets instead of crashing after ~20 s and stays up across 30+ s sleeps. No deep sleep (`mem`) yet | ✅ |
-| 🔁 Restart / Shut Down | `reboot` (also to recovery/download) works; power off hangs (no PMIC power-off driver) | ⚠️ |
+| 🔁 Restart / Shut Down | `reboot` (also to recovery/download) works via PMU INFORM3/SWRESET; `poweroff` / Shut Down works via [`a40_poweroff`](mainline/a40-poweroff/a40_poweroff.c) (waits for power key release, then pulls `PS_HOLD` low in `PMU_PS_HOLD_CONTROL` `0x11c8330c` so S2MPU08 powers the rails off) | ✅ |
 | 🪵 USB | DWC3 gadget, NCM `usb0` 172.16.42.1 + SSH (keys only) | ✅ |
 
 ## Next on mainline
@@ -54,7 +54,7 @@ installed as a fallback.
 * **Display**: the DECON frame-done interrupt for real vblank timestamps, panel power-off; later a full
   DECON/DSI/panel driver
 * **Charging**: test with a wall charger; a kernel charger driver instead of the userspace watchdog kicker
-* **Audio**: the COD3035X codec (earpiece, headset, microphones); haptics, sensors, power off
+* **Audio**: the COD3035X codec (earpiece, headset, microphones); haptics, sensors
 
 # Samsung 4.4 kernel
 
