@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+# Galaxy A40 mainline: S2MU106 charger limits by source type + watchdog (replaces a40-chgwdt)
+
+description="A40 charger control (input/charge current, IVR back-off, watchdog)"
+command="/usr/local/bin/a40-charger"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/a40-charger.log"
+error_log="/var/log/a40-charger.log"
+
+depend() {
+	need localmount
+	after modules udev
+}
+
+start_pre() {
+	case "$(uname -r)" in 4.4.*) eerror "not used on the 4.4 kernel"; return 1 ;; esac
+	pkill -x a40-chgwdt 2>/dev/null
+	return 0
+}
