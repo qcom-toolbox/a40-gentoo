@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=NFC
+GenericName=NFC tag reader
+Comment=Scan NFC tags and contactless cards (Samsung S3NRN82)
+Exec=qml6 /usr/local/share/a40-nfc/main.qml
+Icon=network-wireless-signal-excellent
+Terminal=false
+Categories=Utility;System;
+Keywords=nfc;rfid;tag;ndef;card;contactless;
+X-KDE-FormFactor=handset;tablet;desktop;

@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+# Galaxy A40 mainline: Samsung S3NRN82 NFC service for the NFC app (127.0.0.1:8644)
+
+description="A40 NFC service (Samsung S3NRN82 over /dev/sec-nfc)"
+command="/usr/local/bin/a40-nfcd"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/a40-nfcd.log"
+error_log="/var/log/a40-nfcd.log"
+
+depend() {
+	need localmount
+	after modules udev
+}
+
+start_pre() {
+	case "$(uname -r)" in 4.4.*) eerror "not used on the 4.4 kernel"; return 1 ;; esac
+	[ -c /dev/sec-nfc ] || modprobe a40_nfc 2>/dev/null || true
+	return 0
+}

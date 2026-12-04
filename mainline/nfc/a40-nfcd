@@ -1,0 +1,842 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""Galaxy A40 mainline NFC daemon (a40-nfcd) and CLI (a40-nfc).
+
+Talks standard NFC Forum NCI 1.0 to the Samsung S3NRN82 NFC controller
+through /dev/sec-nfc (a40_nfc.ko):
+  - As a daemon (a40-nfcd): serves JSON on http://127.0.0.1:8644 for the
+    Plasma Mobile NFC app, powering the chip off automatically when idle.
+  - As a CLI (a40-nfc info | a40-nfc scan): queries the controller or scans
+    NFC tags/cards directly in the terminal.
+"""
+import datetime
+import fcntl
+import http.server
+import json
+import os
+import select
+import signal
+import socketserver
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+DEV_PATH = "/dev/sec-nfc"
+SEC_NFC_SET_MODE = 0x40045301  # _IOW('S', 1, unsigned int)
+MODE_OFF = 0
+MODE_FIRMWARE = 1
+MODE_BOOTLOADER = 2
+
+API_HOST = "127.0.0.1"
+API_PORT = 8644
+IDLE_TIMEOUT = 20.0
+
+URI_PREFIXES = [
+    "", "http://www.", "https://www.", "http://", "https://", "tel:", "mailto:",
+    "ftp://anonymous:anonymous@", "ftp://ftp.", "ftps://", "sftp://", "smb://",
+    "nfs://", "ftp://", "dav://", "news:", "telnet://", "imap:", "rtsp://",
+    "urn:", "pop:", "sip:", "sips:", "tftp:", "btspp://", "btl2cap://",
+    "btgoep://", "tcpobex://", "irdaobex://", "file://", "urn:epc:id:",
+    "urn:epc:tag:", "urn:epc:pat:", "urn:epc:raw:", "urn:epc:", "urn:nfc:",
+]
+
+TECH_MODES = {
+    0x00: "NFC-A (ISO 14443-A)",
+    0x01: "NFC-B (ISO 14443-B)",
+    0x02: "NFC-F (FeliCa)",
+    0x03: "NFC-A Active",
+    0x05: "NFC-F Active",
+    0x06: "NFC-V (ISO 15693)",
+    0x80: "NFC-A Listen",
+    0x81: "NFC-B Listen",
+    0x82: "NFC-F Listen",
+}
+
+PROTOCOLS = {
+    0x00: "Undetermined",
+    0x01: "Type 1 Tag (Topaz)",
+    0x02: "Type 2 Tag (NTAG/Ultralight)",
+    0x03: "Type 3 Tag (FeliCa)",
+    0x04: "ISO-DEP (Type 4 Tag / Smartcard)",
+    0x05: "NFC-DEP (P2P)",
+    0x06: "Type 5 Tag (ISO 15693)",
+    0x80: "MIFARE Classic",
+}
+
+INTERFACES = {
+    0x00: "NFCEE Direct",
+    0x01: "Frame RF",
+    0x02: "ISO-DEP",
+    0x03: "NFC-DEP",
+}
+
+
+def hex_colon(b: bytes) -> str:
+    return ":".join(f"{x:02X}" for x in b)
+
+
+def guess_nfca_card(atqa: bytes, sak: int, proto: int) -> str:
+    if sak == 0x00:
+        return "NTAG / MIFARE Ultralight"
+    if sak == 0x08:
+        return "MIFARE Classic 1K"
+    if sak == 0x09:
+        return "MIFARE Mini"
+    if sak == 0x18:
+        return "MIFARE Classic 4K"
+    if sak == 0x20:
+        if atqa == b"\x44\x03":
+            return "MIFARE DESFire"
+        return "ISO 14443-4 Smartcard / Phone"
+    if sak == 0x28:
+        return "JCOP / SmartMX (MIFARE 1K + ISO-DEP)"
+    if sak == 0x38:
+        return "JCOP / SmartMX (MIFARE 4K + ISO-DEP)"
+    if sak == 0x60:
+        return "Android HCE / Dual-mode"
+    return PROTOCOLS.get(proto, f"NFC-A (SAK 0x{sak:02X})")
+
+
+def parse_ndef_message(data: bytes) -> list:
+    records = []
+    i = 0
+    n = len(data)
+    while i < n:
+        hdr = data[i]
+        i += 1
+        sr = bool(hdr & 0x10)
+        il = bool(hdr & 0x08)
+        tnf = hdr & 0x07
+        if i >= n:
+            break
+        type_len = data[i]
+        i += 1
+        if sr:
+            if i >= n:
+                break
+            payload_len = data[i]
+            i += 1
+        else:
+            if i + 4 > n:
+                break
+            payload_len = int.from_bytes(data[i:i + 4], "big")
+            i += 4
+        id_len = 0
+        if il:
+            if i >= n:
+                break
+            id_len = data[i]
+            i += 1
+        if i + type_len + id_len + payload_len > n:
+            break
+        rec_type = data[i:i + type_len]
+        i += type_len
+        i += id_len
+        payload = data[i:i + payload_len]
+        i += payload_len
+
+        rec = {"tnf": tnf, "type": rec_type.decode("ascii", "replace")}
+        if tnf == 1 and rec_type == b"U" and payload:
+            code = payload[0]
+            prefix = URI_PREFIXES[code] if code < len(URI_PREFIXES) else ""
+            uri = prefix + payload[1:].decode("utf-8", "replace")
+            rec.update({"kind": "uri", "value": uri})
+        elif tnf == 1 and rec_type == b"T" and payload:
+            status = payload[0]
+            lang_len = status & 0x3F
+            enc = "utf-16" if (status & 0x80) else "utf-8"
+            lang = payload[1:1 + lang_len].decode("ascii", "replace")
+            text = payload[1 + lang_len:].decode(enc, "replace")
+            rec.update({"kind": "text", "lang": lang, "value": text})
+        elif tnf == 1 and rec_type == b"Sp":
+            sub = parse_ndef_message(payload)
+            rec.update({"kind": "smart_poster", "value": ", ".join(r.get("value", "") for r in sub)})
+        elif tnf == 2:
+            rec.update({"kind": "mime", "value": payload.decode("utf-8", "replace")})
+        elif tnf == 3:
+            rec.update({"kind": "uri", "value": rec_type.decode("utf-8", "replace")})
+        elif tnf == 4:
+            rec.update({"kind": "external", "value": payload.decode("utf-8", "replace")})
+        else:
+            rec.update({"kind": "raw", "value": payload.hex()})
+        records.append(rec)
+        if hdr & 0x40:  # ME (Message End)
+            break
+    return records
+
+
+def extract_t2t_ndef(mem: bytes) -> list:
+    """Parse Type 2 Tag TLV blocks starting at byte 0 of user memory (page 4)."""
+    i = 0
+    n = len(mem)
+    while i < n:
+        t = mem[i]
+        i += 1
+        if t == 0x00:  # NULL TLV
+            continue
+        if t == 0xFE:  # Terminator TLV
+            break
+        if i >= n:
+            break
+        length = mem[i]
+        i += 1
+        if length == 0xFF:
+            if i + 2 > n:
+                break
+            length = (mem[i] << 8) | mem[i + 1]
+            i += 2
+        val = mem[i:i + length]
+        i += length
+        if t == 0x03 and val:
+            return parse_ndef_message(val)
+    return []
+
+
+def parse_emv_ppse(data: bytes) -> list:
+    """Extract public EMV application labels (tag 0x50) and AIDs (0x4F) from PPSE FCI."""
+    apps = []
+    cur = {}
+
+    def walk(buf: bytes):
+        nonlocal cur
+        i = 0
+        n = len(buf)
+        while i < n:
+            b = buf[i]
+            if b in (0x00, 0xFF):
+                i += 1
+                continue
+            tag = b
+            constructed = bool(b & 0x20)
+            i += 1
+            if (b & 0x1F) == 0x1F:
+                while i < n:
+                    b2 = buf[i]
+                    tag = (tag << 8) | b2
+                    i += 1
+                    if not (b2 & 0x80):
+                        break
+            if i >= n:
+                break
+            length = buf[i]
+            i += 1
+            if length & 0x80:
+                cnt = length & 0x7F
+                if i + cnt > n:
+                    break
+                length = int.from_bytes(buf[i:i + cnt], "big")
+                i += cnt
+            val = buf[i:i + length]
+            i += length
+            if tag == 0x61:
+                cur = {}
+                walk(val)
+                if cur:
+                    apps.append(cur)
+                cur = {}
+            elif constructed:
+                walk(val)
+            elif tag == 0x4F:
+                cur["aid"] = val.hex().upper()
+            elif tag == 0x50:
+                cur["label"] = val.decode("ascii", "replace").strip()
+
+    walk(data)
+    return apps
+
+
+class S3NRN82:
+    """NCI 1.0 controller over /dev/sec-nfc."""
+
+    def __init__(self):
+        self.fd = None
+        self.chip_info = {}
+
+    def open(self):
+        if self.fd is None:
+            self.fd = os.open(DEV_PATH, os.O_RDWR)
+
+    def close(self):
+        if self.fd is not None:
+            try:
+                fcntl.ioctl(self.fd, SEC_NFC_SET_MODE, MODE_OFF)
+            except OSError:
+                pass
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = None
+
+    def set_mode(self, mode: int):
+        fcntl.ioctl(self.fd, SEC_NFC_SET_MODE, mode)
+
+    def write(self, pkt: bytes):
+        os.write(self.fd, pkt)
+
+    def read_pkt(self, timeout: float = 0.5, n: int = 300):
+        if self.fd is None:
+            return None
+        r, _, _ = select.select([self.fd], [], [], timeout)
+        if not r:
+            return None
+        return os.read(self.fd, n)
+
+    def cmd(self, pkt: bytes, timeout: float = 1.0):
+        """Send an NCI command and wait for its matching response (MT=2)."""
+        gid = pkt[0] & 0x0F
+        oid = pkt[1] & 0x3F
+        self.write(pkt)
+        deadline = time.monotonic() + timeout
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                return None
+            rx = self.read_pkt(rem)
+            if not rx or len(rx) < 3:
+                continue
+            mt = (rx[0] >> 5) & 0x07
+            if mt == 2 and (rx[0] & 0x0F) == gid and (rx[1] & 0x3F) == oid:
+                return rx
+
+    def probe_and_init(self, probe_bl: bool = True) -> dict:
+        self.open()
+        bl_ver = self.chip_info.get("bootloader") or None
+        chip_id = self.chip_info.get("chip_id") or None
+        if probe_bl and not bl_ver:
+            try:
+                self.set_mode(MODE_BOOTLOADER)
+                self.write(b"\x00\x01\x00\x00")
+                bl = self.read_pkt(0.5, 18)
+                if bl and len(bl) >= 8:
+                    chip_id = f"0x{bl[4]:02X}"
+                    bl_ver = f"{bl[5]:02d}.{bl[6]:02d}.{bl[7]:02d}"
+            except OSError:
+                pass
+
+        self.set_mode(MODE_FIRMWARE)
+        rst = self.cmd(b"\x20\x00\x01\x01", 1.0)
+        if not rst or len(rst) < 6 or rst[3] != 0x00:
+            raise RuntimeError(f"CORE_RESET failed: {rst.hex() if rst else 'timeout'}")
+        nci_ver = f"{rst[4] >> 4}.{rst[4] & 0xF}"
+
+        init = self.cmd(b"\x20\x01\x00", 1.0)
+        if not init or len(init) < 10 or init[3] != 0x00:
+            raise RuntimeError(f"CORE_INIT failed: {init.hex() if init else 'timeout'}")
+
+        # Parse CORE_INIT_RSP (NCI 1.0): status(1), features(4), num_if(1), ifs(n),
+        # max_conn(1), max_route(2), max_ctrl(1), manf_id(1), manf_info(4)
+        p = init[3:]
+        num_if = p[5]
+        off = 6 + num_if
+        manf_id = p[off + 4] if len(p) > off + 4 else 0
+        fw_ver = ""
+        if len(p) >= off + 9:
+            mi = p[off + 5:off + 9]
+            fw_ver = f"{mi[1]}.{mi[2]}.{mi[3]}"
+
+        self.chip_info = {
+            "controller": "Samsung S3NRN82" if chip_id == "0x82" else f"Samsung NFC ({chip_id or 'unknown'})",
+            "chip_id": chip_id or "0x82",
+            "bootloader": bl_ver or "",
+            "nci_version": nci_ver,
+            "manufacturer_id": f"0x{manf_id:02X}",
+            "firmware": fw_ver,
+            "bus": "gpc2-2/3 (0x27)",
+        }
+
+        # Configure RF Discovery Map
+        disc_map = bytes([
+            0x21, 0x00, 16, 5,
+            0x01, 0x01, 0x01,  # T1T -> Frame RF
+            0x02, 0x01, 0x01,  # T2T -> Frame RF
+            0x03, 0x01, 0x01,  # T3T -> Frame RF
+            0x04, 0x01, 0x02,  # ISO-DEP -> ISO-DEP
+            0x05, 0x01, 0x03,  # NFC-DEP -> NFC-DEP
+        ])
+        rsp = self.cmd(disc_map, 1.0)
+        if not rsp or rsp[3] != 0x00:
+            raise RuntimeError(f"RF_DISCOVER_MAP failed: {rsp.hex() if rsp else 'timeout'}")
+
+        return self.chip_info
+
+    def start_discover(self):
+        # NFC-A, NFC-B, NFC-F Passive Poll (NCI 1.0)
+        modes = [0x00, 0x01, 0x01, 0x01, 0x02, 0x01]
+        payload = bytes([len(modes) // 2] + modes)
+        pkt = bytes([0x21, 0x03, len(payload)]) + payload
+        rsp = self.cmd(pkt, 1.5)
+        if not rsp or len(rsp) < 4 or rsp[3] != 0x00:
+            raise RuntimeError(f"RF_DISCOVER_CMD failed: {rsp.hex() if rsp else 'timeout'}")
+
+    def deactivate(self, mode: int = 0x00):
+        # 0x00 = Idle, 0x03 = Discovery
+        self.cmd(bytes([0x21, 0x06, 0x01, mode]), 0.5)
+
+    def data_exchange(self, payload: bytes, timeout: float = 0.4):
+        """Send an NCI Data packet on ConnID 0 and return the reply payload."""
+        if len(payload) > 255:
+            return None
+        self.write(bytes([0x00, 0x00, len(payload)]) + payload)
+        deadline = time.monotonic() + timeout
+        out = bytearray()
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                return bytes(out) if out else None
+            rx = self.read_pkt(rem)
+            if not rx or len(rx) < 3:
+                continue
+            mt = (rx[0] >> 5) & 0x07
+            pbf = (rx[0] >> 4) & 0x01
+            if mt == 0:  # Data packet
+                out.extend(rx[3:])
+                if not pbf:
+                    return bytes(out)
+            elif mt == 3 and (rx[0] & 0x0F) == 0x01 and (rx[1] & 0x3F) == 0x06:
+                # RF_DEACTIVATE_NTF: card left field
+                return None
+
+    def read_t2t(self) -> list:
+        """Read NTAG / Type 2 Tag user memory (pages 0..39) and decode NDEF."""
+        # READ page 0 returns pages 0..3 (16 bytes) + 1 status byte on Frame RF
+        r0 = self.data_exchange(b"\x30\x00")
+        if not r0 or len(r0) < 16:
+            return []
+        cc = r0[12:16]
+        if cc[0] != 0xE1:
+            return []
+        max_bytes = min(cc[2] * 8, 256)
+        mem = bytearray()
+        page = 4
+        while len(mem) < max_bytes:
+            r = self.data_exchange(bytes([0x30, page]))
+            if not r or len(r) < 16:
+                break
+            chunk = r[:16]
+            mem.extend(chunk)
+            if 0xFE in chunk:
+                break
+            page += 4
+        return extract_t2t_ndef(bytes(mem))
+
+    def read_t4t_or_emv(self):
+        """Try reading Type 4 NDEF tag, else probe public EMV PPSE app labels."""
+        ndef = []
+        emv_apps = []
+
+        # 1. Select NDEF Tag Application (D2760000850101)
+        r = self.data_exchange(bytes.fromhex("00A4040007D276000085010100"))
+        if r and len(r) >= 2 and r[-2:] == b"\x90\x00":
+            # Select Capability Container (E103)
+            r = self.data_exchange(bytes.fromhex("00A4000C02E103"))
+            if r and len(r) >= 2 and r[-2:] == b"\x90\x00":
+                cc = self.data_exchange(bytes.fromhex("00B000000F"))
+                if cc and len(cc) >= 17 and cc[-2:] == b"\x90\x00":
+                    ndef_fid = cc[9:11]
+                    r = self.data_exchange(bytes([0x00, 0xA4, 0x00, 0x0C, 0x02]) + ndef_fid)
+                    if r and len(r) >= 2 and r[-2:] == b"\x90\x00":
+                        rlen = self.data_exchange(bytes.fromhex("00B0000002"))
+                        if rlen and len(rlen) >= 4 and rlen[-2:] == b"\x90\x00":
+                            nlen = int.from_bytes(rlen[:2], "big")
+                            if 0 < nlen <= 2048:
+                                raw = bytearray()
+                                off = 2
+                                while len(raw) < nlen:
+                                    chunk_len = min(0xE0, nlen - len(raw))
+                                    apdu = bytes([0x00, 0xB0, (off >> 8) & 0xFF, off & 0xFF, chunk_len])
+                                    resp = self.data_exchange(apdu)
+                                    if not resp or len(resp) < 3 or resp[-2:] != b"\x90\x00":
+                                        break
+                                    raw.extend(resp[:-2])
+                                    off += len(resp) - 2
+                                ndef = parse_ndef_message(bytes(raw[:nlen]))
+            return ndef, emv_apps
+
+        # 2. Not an NDEF tag -> try public EMV PPSE (2PAY.SYS.DDF01) to show card type
+        ppse = b"2PAY.SYS.DDF01"
+        r = self.data_exchange(bytes([0x00, 0xA4, 0x04, 0x00, len(ppse)]) + ppse + b"\x00")
+        if r and len(r) >= 4 and r[-2:] == b"\x90\x00":
+            emv_apps = parse_emv_ppse(r[:-2])
+        return ndef, emv_apps
+
+    def parse_activated(self, pkt: bytes) -> dict:
+        """Decode RF_INTF_ACTIVATED_NTF (61 05 ...) and read NDEF/EMV if available."""
+        p = pkt[3:]
+        if len(p) < 7:
+            return {"raw": pkt.hex()}
+        disc_id = p[0]
+        intf = p[1]
+        proto = p[2]
+        tech_mode = p[3]
+        tech_len = p[6]
+        tech_params = p[7:7 + tech_len]
+
+        tag = {
+            "timestamp": datetime.datetime.now().strftime("%H:%M:%S"),
+            "disc_id": disc_id,
+            "interface": INTERFACES.get(intf, f"0x{intf:02X}"),
+            "protocol": PROTOCOLS.get(proto, f"0x{proto:02X}"),
+            "tech": TECH_MODES.get(tech_mode, f"0x{tech_mode:02X}"),
+            "card_type": PROTOCOLS.get(proto, "NFC Tag"),
+            "uid": "",
+            "details": {},
+            "ndef": [],
+            "emv_apps": [],
+            "raw_ntf": pkt.hex(),
+        }
+
+        if tech_mode == 0x00 and len(tech_params) >= 3:  # NFC-A Poll
+            atqa = tech_params[0:2]
+            uid_len = tech_params[2]
+            uid = tech_params[3:3 + uid_len]
+            sak_off = 3 + uid_len
+            sak = tech_params[sak_off + 1] if len(tech_params) > sak_off + 1 else 0
+            tag["uid"] = hex_colon(uid)
+            tag["details"]["atqa"] = atqa.hex().upper()
+            tag["details"]["sak"] = f"0x{sak:02X}"
+            tag["card_type"] = guess_nfca_card(atqa, sak, proto)
+        elif tech_mode == 0x01 and len(tech_params) >= 5:  # NFC-B Poll
+            slen = tech_params[0]
+            sensb = tech_params[1:1 + slen]
+            if len(sensb) >= 4:
+                tag["uid"] = hex_colon(sensb[:4])
+                tag["details"]["sensb"] = sensb.hex().upper()
+            tag["card_type"] = "ISO 14443-B Smartcard"
+        elif tech_mode == 0x02 and len(tech_params) >= 10:  # NFC-F Poll
+            slen = tech_params[1]
+            sensf = tech_params[2:2 + slen]
+            if len(sensf) >= 8:
+                tag["uid"] = hex_colon(sensf[:8])
+                tag["details"]["sensf"] = sensf.hex().upper()
+            tag["card_type"] = "FeliCa (Type 3 Tag)"
+        elif tech_mode == 0x06 and len(tech_params) >= 10:  # NFC-V Poll
+            uid = bytes(reversed(tech_params[2:10]))
+            tag["uid"] = hex_colon(uid)
+            tag["details"]["dsfid"] = f"0x{tech_params[1]:02X}"
+            tag["card_type"] = "ISO 15693 (Type 5 Tag)"
+
+        # Read tag content based on activated protocol/interface
+        try:
+            if proto == 0x02 and intf == 0x01:
+                tag["ndef"] = self.read_t2t()
+            elif proto == 0x04 and intf == 0x02:
+                ndef, emv = self.read_t4t_or_emv()
+                tag["ndef"] = ndef
+                tag["emv_apps"] = emv
+                if emv:
+                    labels = [a["label"] for a in emv if a.get("label")]
+                    if labels:
+                        tag["card_type"] = " / ".join(dict.fromkeys(labels))
+        except Exception as e:
+            tag["details"]["read_error"] = str(e)
+
+        return tag
+
+
+def buzz():
+    if os.path.exists("/usr/local/bin/a40-vibrate"):
+        try:
+            subprocess.Popen(
+                ["/usr/local/bin/a40-vibrate", "40"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
+
+
+class NfcService:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.nfc = S3NRN82()
+        self.want_scan = False
+        self.state = "idle"
+        self.error = ""
+        self.chip = {}
+        self.last_tag = None
+        self.history = []
+        self.last_client = 0.0
+        self.stop_evt = threading.Event()
+        self.thread = threading.Thread(target=self._worker, daemon=True)
+        self.thread.start()
+
+    def status(self):
+        with self.lock:
+            self.last_client = time.monotonic()
+            return {
+                "ok": True,
+                "scanning": self.want_scan,
+                "state": self.state,
+                "chip": self.chip,
+                "last_tag": self.last_tag,
+                "history": self.history[:20],
+                "error": self.error,
+            }
+
+    def start_scan(self):
+        with self.lock:
+            self.last_client = time.monotonic()
+            self.error = ""
+            self.want_scan = True
+
+    def stop_scan(self):
+        with self.lock:
+            self.want_scan = False
+
+    def clear(self):
+        with self.lock:
+            self.last_tag = None
+            self.history = []
+
+    def shutdown(self):
+        self.stop_evt.set()
+        with self.lock:
+            self.want_scan = False
+        self.thread.join(timeout=2.0)
+
+    def _worker(self):
+        active = False
+        last_uid = ""
+        last_uid_time = 0.0
+
+        while not self.stop_evt.is_set():
+            with self.lock:
+                if self.want_scan and (time.monotonic() - self.last_client > IDLE_TIMEOUT):
+                    self.want_scan = False
+                want = self.want_scan
+
+            if want and not active:
+                with self.lock:
+                    self.state = "starting"
+                    self.error = ""
+                try:
+                    info = self.nfc.probe_and_init()
+                    self.nfc.start_discover()
+                    active = True
+                    with self.lock:
+                        self.chip = info
+                        self.state = "scanning"
+                except Exception as e:
+                    self.nfc.close()
+                    active = False
+                    with self.lock:
+                        self.state = "error"
+                        self.error = str(e)
+                        self.want_scan = False
+                    time.sleep(0.5)
+                continue
+
+            if not want and active:
+                try:
+                    self.nfc.deactivate(0x00)
+                except Exception:
+                    pass
+                self.nfc.close()
+                active = False
+                last_uid = ""
+                with self.lock:
+                    self.state = "idle"
+                continue
+
+            if not active:
+                time.sleep(0.1)
+                continue
+
+            try:
+                pkt = self.nfc.read_pkt(0.25)
+            except OSError as e:
+                self.nfc.close()
+                active = False
+                with self.lock:
+                    self.state = "error"
+                    self.error = str(e)
+                    self.want_scan = False
+                continue
+
+            if not pkt or len(pkt) < 3:
+                continue
+
+            mt = (pkt[0] >> 5) & 0x07
+            gid = pkt[0] & 0x0F
+            oid = pkt[1] & 0x3F
+
+            if mt == 3 and gid == 0x01 and oid == 0x05:  # RF_INTF_ACTIVATED_NTF
+                tag = self.nfc.parse_activated(pkt)
+                now = time.monotonic()
+                uid = tag.get("uid", "")
+                if not uid or uid != last_uid or (now - last_uid_time) > 2.0:
+                    last_uid = uid
+                    last_uid_time = now
+                    buzz()
+                    with self.lock:
+                        self.last_tag = tag
+                        self.history.insert(0, tag)
+                        self.history = self.history[:20]
+                # Re-enter discovery cleanly
+                try:
+                    self.nfc.deactivate(0x03)
+                except Exception:
+                    try:
+                        self.nfc.deactivate(0x00)
+                        self.nfc.start_discover()
+                    except Exception:
+                        pass
+                time.sleep(0.35)
+            elif mt == 3 and gid == 0x01 and oid == 0x03:  # RF_DISCOVER_NTF (multi-target)
+                # Select first discovered target
+                if len(pkt) >= 6:
+                    disc_id, proto = pkt[3], pkt[4]
+                    intf = 0x02 if proto == 0x04 else (0x03 if proto == 0x05 else 0x01)
+                    try:
+                        self.nfc.cmd(bytes([0x21, 0x04, 0x03, disc_id, proto, intf]), 0.5)
+                    except Exception:
+                        pass
+
+        if active:
+            try:
+                self.nfc.deactivate(0x00)
+            except Exception:
+                pass
+            self.nfc.close()
+
+
+SVC = None
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, obj):
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/status":
+            self._send(200, SVC.status())
+        else:
+            self._send(404, {"ok": False, "error": "not found"})
+
+    def do_POST(self):
+        if self.path == "/scan/start":
+            SVC.start_scan()
+            self._send(200, SVC.status())
+        elif self.path == "/scan/stop":
+            SVC.stop_scan()
+            self._send(200, SVC.status())
+        elif self.path == "/clear":
+            SVC.clear()
+            self._send(200, SVC.status())
+        else:
+            self._send(404, {"ok": False, "error": "not found"})
+
+
+class ReusableTCPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def print_tag(tag: dict):
+    print(f"\n[{tag.get('timestamp', '')}] {tag.get('card_type', 'NFC Tag')}")
+    print(f"  UID      : {tag.get('uid') or '(none)'}")
+    print(f"  Tech     : {tag.get('tech')} | Protocol: {tag.get('protocol')}")
+    det = tag.get("details") or {}
+    if det:
+        print("  Details  :", ", ".join(f"{k}={v}" for k, v in det.items()))
+    for app in tag.get("emv_apps") or []:
+        print(f"  EMV App  : {app.get('label', '?')} (AID {app.get('aid', '')})")
+    for rec in tag.get("ndef") or []:
+        print(f"  NDEF     : [{rec.get('kind', rec.get('type'))}] {rec.get('value', '')}")
+
+
+def run_cli(args):
+    sub = args[0] if args else "scan"
+    if sub == "info":
+        # Try daemon first if running, else talk directly to /dev/sec-nfc
+        try:
+            with urllib.request.urlopen(f"http://{API_HOST}:{API_PORT}/status", timeout=0.5) as r:
+                st = json.loads(r.read())
+                if st.get("chip"):
+                    print(json.dumps(st["chip"], indent=2))
+                    return
+        except Exception:
+            pass
+        nfc = S3NRN82()
+        try:
+            info = nfc.probe_and_init()
+            print(json.dumps(info, indent=2))
+        finally:
+            nfc.close()
+        return
+
+    if sub == "scan":
+        nfc = S3NRN82()
+        try:
+            info = nfc.probe_and_init()
+            print(f"NFC ready: {info['controller']} (NCI {info['nci_version']}, FW {info['firmware']})")
+            nfc.start_discover()
+            print("Scanning... hold an NFC tag or card to the back of the phone (Ctrl+C to stop).")
+            last_uid = ""
+            last_t = 0.0
+            while True:
+                pkt = nfc.read_pkt(0.5)
+                if not pkt or len(pkt) < 3:
+                    continue
+                mt = (pkt[0] >> 5) & 0x07
+                gid = pkt[0] & 0x0F
+                oid = pkt[1] & 0x3F
+                if mt == 3 and gid == 0x01 and oid == 0x05:
+                    tag = nfc.parse_activated(pkt)
+                    now = time.monotonic()
+                    uid = tag.get("uid", "")
+                    if not uid or uid != last_uid or (now - last_t) > 2.0:
+                        last_uid = uid
+                        last_t = now
+                        buzz()
+                        print_tag(tag)
+                    nfc.deactivate(0x03)
+                    time.sleep(0.35)
+        except KeyboardInterrupt:
+            print("\nStopped.")
+        finally:
+            try:
+                nfc.deactivate(0x00)
+            except Exception:
+                pass
+            nfc.close()
+        return
+
+    print("Usage: a40-nfc [info | scan]", file=sys.stderr)
+    sys.exit(2)
+
+
+def run_daemon():
+    global SVC
+    SVC = NfcService()
+    srv = ReusableTCPServer((API_HOST, API_PORT), Handler)
+
+    def handle_sig(sig, frame):
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, handle_sig)
+    signal.signal(signal.SIGINT, handle_sig)
+    try:
+        srv.serve_forever()
+    finally:
+        SVC.shutdown()
+        srv.server_close()
+
+
+if __name__ == "__main__":
+    prog = os.path.basename(sys.argv[0])
+    if prog == "a40-nfc" or (len(sys.argv) > 1 and sys.argv[1] in ("info", "scan", "-h", "--help")):
+        run_cli(sys.argv[1:])
+    else:
+        run_daemon()
