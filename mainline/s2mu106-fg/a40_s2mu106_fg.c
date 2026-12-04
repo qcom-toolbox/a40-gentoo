@@ -21,6 +21,11 @@
  * charger as plugged in. Its online state comes from userspace: a40-charger
  * (mainline/charger/), which reads the S2MU106 charger's input status, writes
  * it to /sys/module/a40_s2mu106_fg/parameters/online.
+ *
+ * The battery temperature comes from userspace the same way: a40-charger reads
+ * the battery thermistor (ADC channel 1) and writes it in tenths of a degree C
+ * to parameters/temp; the battery then reports TEMP and HEALTH (overheat at
+ * 50 C, cold below 0 C, Samsung's temp_high/low_threshold_normal).
  */
 
 #include <linux/i2c.h>
@@ -44,6 +49,8 @@ struct a40_fg {
 /* charger input present, set by a40-charger; -1 = unknown (no charger service) */
 static int a40_online = -1;
 static struct a40_fg *a40_fg_dev;
+/* battery temperature in 0.1 C, set by a40-charger; INT_MIN = unknown */
+static int a40_temp = INT_MIN;
 
 static int a40_online_set(const char *val, const struct kernel_param *kp)
 {
@@ -62,6 +69,24 @@ static const struct kernel_param_ops a40_online_ops = {
 };
 module_param_cb(online, &a40_online_ops, &a40_online, 0644);
 MODULE_PARM_DESC(online, "charger input present (written by a40-charger)");
+
+static int a40_temp_set(const char *val, const struct kernel_param *kp)
+{
+	int old = a40_temp, ret = param_set_int(val, kp);
+
+	/* notify only on a health change (or the first reading), not every 10 s */
+	if (!ret && a40_fg_dev && (old == INT_MIN || (old >= 500) != (a40_temp >= 500) ||
+				   (old < 0) != (a40_temp < 0)))
+		power_supply_changed(a40_fg_dev->psy);
+	return ret;
+}
+
+static const struct kernel_param_ops a40_temp_ops = {
+	.set = a40_temp_set,
+	.get = param_get_int,
+};
+module_param_cb(temp, &a40_temp_ops, &a40_temp, 0644);
+MODULE_PARM_DESC(temp, "battery temperature in 0.1 C (written by a40-charger)");
 
 static const struct regmap_config a40_fg_regmap_config = {
 	.reg_bits = 8,
@@ -141,6 +166,8 @@ static const enum power_supply_property a40_fg_props[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_CAPACITY,
+	POWER_SUPPLY_PROP_TEMP,
+	POWER_SUPPLY_PROP_HEALTH,
 };
 
 static int a40_fg_get_property(struct power_supply *psy,
@@ -164,6 +191,21 @@ static int a40_fg_get_property(struct power_supply *psy,
 		return a40_fg_current_now(fg, &val->intval);
 	case POWER_SUPPLY_PROP_CAPACITY:
 		return a40_fg_capacity(fg, &val->intval);
+	case POWER_SUPPLY_PROP_TEMP:
+		if (a40_temp == INT_MIN)
+			return -ENODATA;
+		val->intval = a40_temp;
+		return 0;
+	case POWER_SUPPLY_PROP_HEALTH:
+		if (a40_temp == INT_MIN)
+			val->intval = POWER_SUPPLY_HEALTH_UNKNOWN;
+		else if (a40_temp >= 500)
+			val->intval = POWER_SUPPLY_HEALTH_OVERHEAT;
+		else if (a40_temp < 0)
+			val->intval = POWER_SUPPLY_HEALTH_COLD;
+		else
+			val->intval = POWER_SUPPLY_HEALTH_GOOD;
+		return 0;
 	default:
 		return -EINVAL;
 	}

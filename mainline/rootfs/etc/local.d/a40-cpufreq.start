@@ -9,4 +9,7 @@ for p in /sys/devices/system/cpu/cpufreq/policy*; do
 done
 od=/sys/devices/system/cpu/cpufreq/ondemand
 [ -d "$od" ] && { echo 80 > $od/up_threshold; echo 1 > $od/io_is_busy; }
+# CPU/GPU temperature zones and CPU throttling (a40_tmu.ko, mainline/a40-tmu/):
+# needs the cpufreq policies above for its cooling devices.
+lsmod | grep -q '^a40_tmu ' || modprobe a40_tmu 2>/dev/null
 exit 0

@@ -19,7 +19,8 @@ installed as a fallback.
 | Feature | Notes | Status |
 |---|---|---|
 | 🥾 Boot | S-Boot → uniLoader → Linux 7.4, initramfs → Gentoo/OpenRC. uniLoader shows a "Powered by gentoo" splash ([`mainline/splash`](mainline/splash)) after Samsung's logo, which is built into the signed bootloader | ✅ |
-| 🧠 CPU | 8 cores (PSCI). [`a40-cpufreq`](mainline/a40-cpufreq/a40_cpufreq.c) (module, autoloaded) asks Samsung's ACPM firmware for each step: it attaches the FVP plugin, then sends `{domain, kHz, set}` on IPC channel 0 (domain 3 = A53 cpu0-5, 2 = A73 cpu6-7; the APM picks the voltage). A53 208 MHz–1.69 GHz, A73 208 MHz–2.184 GHz (stock limits; measured 1.68 / 2.18 GHz with [`a40-cpuspeed`](mainline/tools/a40-cpuspeed.c)). `ondemand` governor ([`a40-cpufreq.start`](mainline/rootfs/etc/local.d/a40-cpufreq.start)); schedutil stays at the top step on this kernel. No CPU thermal zone yet, so nothing throttles under sustained load | ✅ |
+| 🧠 CPU | 8 cores (PSCI). [`a40-cpufreq`](mainline/a40-cpufreq/a40_cpufreq.c) (module, autoloaded) asks Samsung's ACPM firmware for each step: it attaches the FVP plugin, then sends `{domain, kHz, set}` on IPC channel 0 (domain 3 = A53 cpu0-5, 2 = A73 cpu6-7; the APM picks the voltage). A53 208 MHz–1.69 GHz, A73 208 MHz–2.184 GHz (stock limits; measured 1.68 / 2.18 GHz with [`a40-cpuspeed`](mainline/tools/a40-cpuspeed.c)). `ondemand` governor ([`a40-cpufreq.start`](mainline/rootfs/etc/local.d/a40-cpufreq.start)); schedutil stays at the top step on this kernel | ✅ |
+| 🌡️ Thermal | [`a40_tmu`](mainline/a40-tmu/a40_tmu.c) (module, loaded at boot) reads the CPU and GPU TMUs (factory trim from TRIMINFO): `cpu-thermal` and `gpu-thermal` zones (also in `sensors`), with step-wise cpufreq throttling of both clusters from 76 °C and 86 °C and an orderly shutdown at 110 °C. Battery temperature (thermistor on ADC channel 1) comes from `a40-charger` as the `battery` zone and the battery's TEMP/HEALTH | ✅ |
 | 🧮 RAM | 3.6 GB. `0xbbc00000`-`0xbd800000` (28 MiB) is secure-world RAM that reads as zero: reserved `no-map` in the DT, otherwise compiles crashed at random ([`a40-memscan`](mainline/tools/a40-memscan.c)) | ✅ |
 | 💾 Storage | eMMC HS200, ext4 root on userdata | ✅ |
 | 🖥️ Display | [`a40-decon`](mainline/a40-decon/a40_decon.c) DRM driver (module, autoloaded): page-flips the DECON window S-Boot set up between DMA buffers from a 64 MiB pool, so KWin renders straight into scanout buffers (no CPU copy). DSI/panel stay as S-Boot left them; blanking switches the backlight off/on. `simpledrm` is the fallback | ✅ |
@@ -30,8 +31,8 @@ installed as a fallback.
 | 👆 Touch | Zinitix ZT7548, mainline `zinitix` driver | ✅ |
 | ⌨️ On-screen keyboard | plasma-keyboard in Plasma Mobile; Onboard only in the desktop sessions | ✅ |
 | 🔘 Buttons | `gpio-keys`, handled by [`a40-buttons`](mainline/rootfs/usr/local/bin/a40-buttons): power = screen on/off, volume up/down = sound volume (passed to KDE through a `uinput` keyboard; `uinput` is an out-of-tree module like ALSA) | ✅ |
-| 🔋 Battery | S2MU106 fuel gauge, read-only module [`s2mu106-fg`](mainline/s2mu106-fg/a40_s2mu106_fg.c): level, voltage, current in UPower/Plasma | ✅ |
-| 🔌 USB charge | [`a40-charger`](mainline/charger): S2MU106 limits by source (computer port 900 mA in / 1000 mA charge, wall charger 1800/1500 mA), input-voltage back-off and watchdog feeding (replaces a40-chgwdt). ~0.6 A into the battery from a computer port; the fuel gauge module adds a `usb` power supply so Plasma shows it charging. Wall charger and battery temperature limits not done yet | ⚠️ |
+| 🔋 Battery | S2MU106 fuel gauge, read-only module [`s2mu106-fg`](mainline/s2mu106-fg/a40_s2mu106_fg.c): level, voltage, current, temperature and health in UPower/Plasma | ✅ |
+| 🔌 USB charge | [`a40-charger`](mainline/charger): S2MU106 limits by source (computer port 900 mA in / 1000 mA charge, wall charger 1800/2100 mA), capped by Samsung's battery-temperature limits (1050 mA from 41 °C, 700/300 mA below 15/5 °C, paused from 50 °C and below 0 °C), input-voltage back-off and watchdog feeding (replaces a40-chgwdt). ~0.6 A into the battery from a computer port; the fuel gauge module adds a `usb` power supply so Plasma shows it charging. Wall charger untested | ⚠️ |
 | 🔊 Audio | Speaker works as an ALSA card for apps (PipeWire/WirePlumber): [`a40_abox`](mainline/a40-abox) boots Samsung's calliope ABOX firmware on first use and drives RDMA0 -> SIFS1 -> UAIF3 -> SMA1301 amp, with volume (capped at -11.5 dB) and mute. Needs the stock firmware in /lib/firmware/abox/. Earpiece, headset and mics (COD3035X) not started | ⚠️ |
 | 🎙️ Microphone | COD3035X codec reachable over ACPM ([`a40-pmic`](mainline/tools/a40-pmic.py)) and powered by the experimental `a40_abox mic=1` capture stream; the firmware starts WDMA0 but no samples reach it yet (ABOX record side stalled) | ❌ |
 | 🛜 WiFi | SCSC mx140 out-of-tree modules, 2.4 + 5 GHz, WPA2 | ✅ |
@@ -49,11 +50,10 @@ installed as a fallback.
 
 ## Next on mainline
 
-* **CPU thermal**: read the CPU temperature through ACPM (TMU) and add a thermal zone with cpufreq cooling
 * **PMIC (S2MPU08)**: register access, needed for the sensor rail (auto-rotate), through ACPM channel 2 (the PMIC plugin), now that Linux can talk to ACPM
 * **Display**: the DECON frame-done interrupt for real vblank timestamps, panel power-off; later a full
   DECON/DSI/panel driver
-* **Charging**: higher current limits for wall chargers; a kernel charger driver instead of the userspace watchdog kicker
+* **Charging**: test with a wall charger; a kernel charger driver instead of the userspace watchdog kicker
 * **Audio**: the COD3035X codec (earpiece, headset, microphones); haptics, sensors, power off
 
 # Samsung 4.4 kernel
