@@ -1,0 +1,7 @@
+# Galaxy A40: LSM6DSL accelerometer mount matrix for iio-sensor-proxy (auto-rotate).
+# The chip sits rotated and upside down; stock DT st,orientation gives the
+# Android-frame matrix ((0,-1,0),(-1,0,0),(0,0,-1)) (a40-sensord uses it).
+# iio-sensor-proxy (orientation.c) calls the phone upright ("normal") when
+# y < 0, left side up when x > 0, and face up when z > 0: Android's frame turned
+# 180 degrees about z, so x and y rows are negated here.
+SUBSYSTEM=="iio", ATTR{name}=="lsm6dsl_accel", ENV{ACCEL_MOUNT_MATRIX}="0, 1, 0; 1, 0, 0; 0, 0, -1"

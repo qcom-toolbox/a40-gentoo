@@ -11,3 +11,13 @@ install -m 755 rootfs/etc/init.d/a40-sensord /etc/init.d/a40-sensord
 install -m 644 rootfs/usr/share/applications/a40-sensors.desktop /usr/share/applications/
 rc-update add a40-sensord default
 rc-service a40-sensord restart
+# auto-rotate: accelerometer mount matrix + iio-sensor-proxy (a40 overlay)
+install -m 644 rootfs/etc/udev/rules.d/61-a40-accel.rules /etc/udev/rules.d/
+udevadm control --reload
+udevadm trigger -s iio
+if [ -x /usr/libexec/iio-sensor-proxy ]; then
+	rc-update add iio-sensor-proxy default
+	rc-service iio-sensor-proxy restart
+else
+	echo "install sys-apps/iio-sensor-proxy (a40 overlay) for auto-rotate"
+fi

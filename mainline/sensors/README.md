@@ -28,12 +28,21 @@ for the boot image built from the stock-derived DT), and enables stock i2c_5.
   `rootfs/usr/share/applications/a40-sensors.desktop`): spirit level, gyro bars,
   compass with figure-8 hard-iron calibration, light level and channels,
   near/far proximity.
-- `install.sh`: installs the service and the app on the phone.
+- `rootfs/etc/udev/rules.d/61-a40-accel.rules`: auto-rotate. Gives the
+  accelerometer an `ACCEL_MOUNT_MATRIX` (`0, 1, 0; 1, 0, 0; 0, 0, -1`) for
+  [iio-sensor-proxy](../overlay/sys-apps/iio-sensor-proxy), which KWin reads over
+  D-Bus (`net.hadess.SensorProxy`) to rotate the screen. iio-sensor-proxy's frame
+  (`orientation.c`: upright = y < 0, left edge up = x > 0, face up = z > 0) is the
+  Android frame turned 180° about z, so x and y are the stock matrix negated.
+  Checked with `monitor-sensor --accel`: normal, left-up, right-up, bottom-up and
+  face-up all match, and Plasma Mobile rotates the screen.
+- `install.sh`: installs the service, the app and the auto-rotate rule, and
+  enables iio-sensor-proxy (emerge `sys-apps/iio-sensor-proxy` from the a40 overlay first).
 
 ## Not done yet
 
-- Accelerometer mount matrix (for auto-rotate via iio-sensor-proxy, as a udev
-  `ACCEL_MOUNT_MATRIX` property) and the matching axes for the magnetometer.
+- Magnetometer and light for iio-sensor-proxy (the YAS539 and TCS3701 have no
+  kernel drivers, so the compass and auto-brightness are only in the Sensors app).
 - Lux calibration of the TCS3701 (Samsung uses per-channel coefficients and a
   FIFO-based flicker path) and a proper proximity threshold.
 - Kernel drivers for the TCS3701 and YAS539, interrupts for proximity.
