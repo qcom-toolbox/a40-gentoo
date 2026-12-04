@@ -18,6 +18,8 @@
  *     is no battery temperature reading for its swelling limits yet)
  *   - IVR active twice in a row: input limit -25 mA, down to 300 mA
  *   - watchdog: as s2mu106_wdt_clear() (see a40-chgwdt)
+ *   - input present -> /sys/module/a40_s2mu106_fg/parameters/online, which
+ *     drives the fuel gauge module's "usb" power supply (Plasma: plugged in)
  * The float voltage is left at S-Boot's 4.35 V (stock chg_float_voltage).
  */
 #include <dirent.h>
@@ -163,6 +165,28 @@ static int usb_host_attached(void)
 	return host;
 }
 
+/* Tell the fuel gauge module (a40_s2mu106_fg "usb" power supply) whether
+ * input is present, so UPower/Plasma show the phone as plugged in. */
+#define ONLINE_PARAM "/sys/module/a40_s2mu106_fg/parameters/online"
+static void report_online(int present)
+{
+	char cur[16] = "";
+	FILE *f = fopen(ONLINE_PARAM, "r");
+
+	if (!f)
+		return;			/* module not loaded (yet) */
+	if (!fgets(cur, sizeof(cur), f))
+		cur[0] = 0;
+	fclose(f);
+	if (atoi(cur) == present && cur[0] != '-')
+		return;
+	f = fopen(ONLINE_PARAM, "w");
+	if (f) {
+		fprintf(f, "%d\n", present);
+		fclose(f);
+	}
+}
+
 static void wdt_kick(void)
 {
 	int st1, ctrl0;
@@ -212,6 +236,7 @@ int main(void)
 
 		if (tick % 15 == 0)		/* every 30 s, like a40-chgwdt */
 			wdt_kick();
+		report_online(present);
 
 		if (!present) {
 			present_s = 0;

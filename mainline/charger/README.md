@@ -14,6 +14,12 @@ fast charge / 4.35 V float, about 0.3 A into the battery from a computer port.
 - The charger watchdog is fed every 30 s as before (`s2mu106_wdt_clear()`).
 - Float voltage stays at S-Boot's 4.35 V (stock `battery,chg_float_voltage`).
 
+Plasma's "plugged in" state: the fuel gauge module (`../s2mu106-fg`) also registers a
+`usb` power supply (type USB) whose `online` is written by a40-charger to
+`/sys/module/a40_s2mu106_fg/parameters/online` (charger input present). The battery
+status uses it too: Charging / Not charging / Full while plugged in, Discharging
+otherwise. Without it Plasma never showed the phone as charging.
+
 Register formulas (Samsung `s2mu106_charger.c`): CHG_CTRL1 (0x19) input = code x 25 + 50
 mA; CHG_CTRL7 (0x1f) charge = (code + 1) x 50 mA; CHG_CTRL5 (0x1d) float = code x 5 + 3900 mV.
 Stock cable table (dtbo `cable-info`): USB 500/500, CDP 1500/1500, TA 1800/2100,
