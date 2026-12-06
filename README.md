@@ -5,7 +5,7 @@ running natively on a Galaxy A40 (Exynos 7904), with KDE Plasma (X11 session on 
 touchscreen, Wi-Fi, an on-screen keyboard, and USB networking to a PC.
 
 > [!NOTE]
-> This `mainline` branch also has work in progress on a **mainline Linux 7.4** kernel
+> This repository also has work in progress on a **mainline Linux 7.4** kernel
 > (touchscreen, KDE, USB networking/SSH and Wi-Fi work): see [`mainline/`](mainline/README.md).
 
 ## What works
