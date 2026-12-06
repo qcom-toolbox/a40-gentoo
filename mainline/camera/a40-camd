@@ -23,7 +23,7 @@ import a40camlib
 PORT = 8642
 IDLE_S = 3.0
 BAYER = "/usr/local/bin/a40-bayer"
-USER = os.environ.get("A40CAM_USER", "user")
+USER = os.environ.get("A40CAM_USER") or pwd.getpwuid(1000).pw_name
 AE_TARGET = 110.0          # mean green above black, of 959
 MAX_PREVIEW_FPS = 15       # keeps the CPU (and the phone) cool
 

@@ -57,3 +57,34 @@ Kernel source: `gitlab.com/faveoled/linux-samsung-a30` @ `5eeafe2bfcb93847b403fd
 - boot: `mmcblk0p15`, userdata (Gentoo root, ext4 label `gentoo`): `mmcblk0p32`
 
 Secrets (SSH keys, passwords, Wi-Fi credentials) and Samsung stock images are intentionally not in this repo.
+
+## License
+
+Unless a file says otherwise, everything in this repository is licensed under the
+**GNU General Public License, version 2 only** (`GPL-2.0-only`); see [`LICENSE`](LICENSE).
+The kernel modules are derived from Linux and from Samsung's GPL kernel sources, so they
+must stay under GPL-2.0.
+
+Third-party parts keep their own licenses and copyright holders:
+
+- `mainline/scsc/`: Samsung SCSC Wi-Fi/Bluetooth driver, from Samsung's GPL-2.0 kernel
+  release (see [`mainline/scsc/COPYING`](mainline/scsc/COPYING)), with local changes
+- `kernel/patches/`: patches from postmarketOS's `linux-samsung-a40` package
+- `rootfs/var/db/repos/a40/`: Gentoo ebuild overlay; patches inside it carry their
+  upstream authors and licenses
+
+## Disclaimer
+
+This is an unofficial hobby project. It is not affiliated with, endorsed by or supported
+by Samsung Electronics, Google, the Gentoo Foundation, KDE e.V. or postmarketOS.
+Samsung, Galaxy and Exynos are trademarks of Samsung Electronics Co., Ltd.; all other
+trademarks belong to their owners and are used only to name the hardware and software.
+
+No Samsung firmware, proprietary blobs or stock images are distributed here. Firmware
+needed at run time (for example Wi-Fi) must be taken from your own device or from
+its official sources.
+
+Flashing a custom kernel, writing to hardware registers and the other steps described
+here can **brick your phone, damage the battery or hardware, void your warranty and
+erase your data**. Everything is provided **as is, without any warranty**, as stated in
+sections 11 and 12 of the GPL. You use it entirely at your own risk.

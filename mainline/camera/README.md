@@ -32,7 +32,7 @@ GPIOs come from the stock A40 board overlay (`dtbo.img`).
 - `a40-camd` + `rootfs/etc/init.d/a40-camd`: a root service on
   `127.0.0.1:8642`.
   - Endpoints: `/preview.jpg?cam=` (PPM), `/shot?cam=` (JPEG into
-    `~user/Pictures/Camera`), `/stop`, `/status`.
+    the desktop user's `~/Pictures/Camera`), `/stop`, `/status`.
   - Power: a sensor is on only while the app keeps requesting frames; it
     switches off after 3 s without requests.
   - Auto-exposure: first lengthens the exposure, slowing the mode down to

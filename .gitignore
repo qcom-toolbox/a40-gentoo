@@ -1,0 +1,12 @@
+.DS_Store
+*.wav
+__pycache__/
+*.ko
+*.o
+*.mod
+*.mod.c
+*.cmd
+Module.symvers
+modules.order
+boot.img
+ssh/

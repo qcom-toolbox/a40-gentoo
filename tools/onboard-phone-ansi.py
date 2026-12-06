@@ -1,5 +1,5 @@
 import re,glob,os
-os.chdir("/home/user/.local/share/onboard/layouts")
+os.chdir(os.path.expanduser("~/.local/share/onboard/layouts"))
 for f in glob.glob("Phone-*.svg"):
     s=open(f).read(); n=0
     for k in ("LFSH","RTRN"):

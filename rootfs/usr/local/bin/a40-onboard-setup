@@ -1,8 +1,8 @@
 #!/bin/sh
 # Phone-style Onboard settings (run as the desktop user)
 g() { gsettings set "$@"; }
-g org.onboard layout "/home/user/.local/share/onboard/layouts/PhoneA40.onboard"
-g org.onboard theme "/home/user/.local/share/onboard/themes/A40.theme"
+g org.onboard layout "$HOME/.local/share/onboard/layouts/PhoneA40.onboard"
+g org.onboard theme "$HOME/.local/share/onboard/themes/A40.theme"
 g org.onboard show-status-icon false
 g org.onboard start-minimized false
 g org.onboard.auto-show enabled true

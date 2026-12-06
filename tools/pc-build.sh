@@ -8,7 +8,7 @@
 set -euo pipefail
 
 CHROOT=/var/tmp/a40-chroot
-U=/home/user/a40-gentoo
+U="$(cd "$(dirname "$0")/.." && pwd)"
 SSH=(ssh -i "$U/ssh/id_ed25519" -o UserKnownHostsFile="$U/ssh/known_hosts" root@172.16.42.1)
 PKGS=(kde-plasma/plasma-meta x11-base/xorg-server x11-drivers/xf86-video-fbdev net-misc/chrony)
 
